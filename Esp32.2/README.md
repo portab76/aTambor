@@ -7,7 +7,7 @@ This is the embedded half of the [PianoRoll](https://elper.es) project. The web 
 ![Platform](https://img.shields.io/badge/platform-ESP32%20%2F%20ESP32--S3-blue)
 ![Language](https://img.shields.io/badge/language-C%2B%2B%20(Arduino)-00599C)
 ![Transport](https://img.shields.io/badge/transport-WebSocket%20%7C%20Serial-f5b23d)
-![License](https://img.shields.io/badge/license-MIT-green)
+![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)
 
 <p align="center">
   <img src="https://elper.es/img/vista_leds_frontal.jpg" alt="PianoRoll servo-driven player piano with LEDs lit" width="760">
@@ -183,7 +183,9 @@ The device streams JSON back to the app: `{"state":"playing"}`, `{"state":"beat"
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0) — see [`LICENSE`](LICENSE).
+
+**Commercial use** requires a separate agreement: contact me via [LinkedIn](https://www.linkedin.com/in/pablo-ortiz-taboada-6a74a6190/).
 
 ## Author
 

@@ -188,6 +188,6 @@ java deep.CompresorOctava "C:/mis_midis"
 | < 0.02 | Alta complejidad, atonal o polifónica densa |
 
 ## 📜 Licencia
-Proyecto educativo en Java puro (solo `javax.sound.midi`). Libre para usar, modificar y compartir.
+Proyecto educativo en Java puro (solo `javax.sound.midi`). Libre para usar, modificar y compartir con fines no comerciales, bajo la licencia [PolyForm Noncommercial 1.0.0](../LICENSE). Para uso comercial, contacta con [Pablo Ortiz Taboada](https://www.linkedin.com/in/pablo-ortiz-taboada-6a74a6190/).
 
 Generado a partir del código fuente `CompresorOctava.java`

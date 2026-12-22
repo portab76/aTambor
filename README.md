@@ -191,3 +191,18 @@ PianoRoll/
 ---
 
 Sin Node.js, sin npm, sin build. Todo es JavaScript vanilla servido estáticamente.
+
+---
+
+## 8. Licencia
+
+Copyright (c) 2026 Pablo Ortiz.
+
+Uso no comercial gratuito bajo la licencia [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0). Ver [`LICENSE`](LICENSE). Se aplica a todo el proyecto: web, firmware, herramientas y piezas 3D.
+
+**Para cualquier uso comercial**, contacta conmigo por [LinkedIn](https://www.linkedin.com/in/pablo-ortiz-taboada-6a74a6190/).
+
+Quedan fuera de esta licencia los materiales de terceros, que conservan sus propias condiciones:
+
+- `html/MIDI.js/`: MIDI.js, jasmid, Tonal.js, soundfonts y demás librerías incluidas.
+- `html/midi/`: archivos MIDI de canciones, cuyos derechos pertenecen a sus titulares.
