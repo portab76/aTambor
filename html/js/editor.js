@@ -1,6 +1,7 @@
 // ============================================================
 // editor.js — Edición interactiva del grid en el canvas
 // Click para añadir/quitar notas; arrastre para ajustar duración;
+// arrastrar el borde de inicio/fin de una nota (cursor ↔) para redimensionarla;
 // Ctrl+Click para editar velocity.
 // Depende de: state.js, piano-roll.js
 // ============================================================
@@ -68,11 +69,16 @@ export function scheduleHarmonicAnalysis() {
     state._harmonicDebounceTimer = setTimeout(_runHarmonicAnalysis, HARMONIC_DEBOUNCE_MS);
 }
 
-let _dragging        = false;
-let _dragStartStep   = null;
-let _dragStartNote   = null;
-let _dragCurrentStep = null;
-let _noteDragged     = false;  // true cuando mouseup completó un arrastre real; suprime el click siguiente
+// ---- Gesto del ratón en curso ----
+// El botón se pulsa (mousedown) y hasta moverse más de _DRAG_PX no se sabe si
+// es un clic o un arrastre. Clic → crear/borrar nota (o deseleccionar).
+// Arrastre → desde hueco vacío: selección por rectángulo (Mayús añade) o, en
+// modo dibujo, crear una nota larga; desde una nota: moverla (y seleccionarla).
+const _DRAG_PX = 4;
+let _press   = null;    // { x, y, cell, noteKey, shift } desde mousedown hasta decidir
+let _drawing = null;    // { note, startStep, curStep } nota larga en creación (modo dibujo)
+let _drawMode = false;  // modo dibujo (tecla B / botón ✏)
+let _selBase = new Set();  // selección previa que se conserva al arrastrar con Mayús
 
 // ---- Estado de selección rectangular ----
 let _selActive    = false;
@@ -88,8 +94,29 @@ let _moveSnapshot  = null;       // [{ note, step, duration, velocity }] de las 
 let _moveDelta     = null;       // { dStep, dRow } aplicado en la última previsualización
 let _moveGridBak   = null;       // clon de gridData.cells antes del arrastre (para history y restaurar colisiones)
 let _moveTotalBak  = 0;          // totalSteps antes del arrastre
+let _moveHistBak   = null;       // { cells, totalSteps } justo antes de ESTE arrastre (para history)
+
+// Sesión de movimiento: mientras la misma selección se sigue moviendo (arrastres
+// o flechas seguidos, sin otras ediciones entre medias), se coloca siempre desde
+// el grid de ANTES del primer movimiento. Así una nota que la selección pisa al
+// pasar reaparece cuando se aparta, en lugar de borrarse.
+let _moveSession   = null;       // { gridBak, totalBak, snapshot, dStep, dRow, sig }
+
+// ---- Estado de redimensionado de una nota (arrastre de su borde inicio/fin) ----
+// { note, edge:'start'|'end', origStep, origEnd, velocity, minStart, maxEnd,
+//   curStart, curEnd, gridBak, totalBak }
+let _resizing = null;
 
 // ---- Coordenadas ----
+
+// Posición del ratón en píxeles del canvas, SIN clamp (puede salir del canvas)
+function _mouseXY(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: (e.clientX - rect.left) * (canvas.width  / rect.width),
+        y: (e.clientY - rect.top)  * (canvas.height / rect.height),
+    };
+}
 
 // Coordenadas clamped al canvas (para arrastres que salen del borde)
 function _coordsFromEvent(e) {
@@ -221,18 +248,19 @@ function _toggleMotorMute(note) {
     drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
 }
 
-function _onCanvasClick(e) {
-    if (e.ctrlKey || e.shiftKey || e.altKey) return;
-    // Suprimir el click que el navegador dispara tras finalizar un arrastre
-    if (_noteDragged) { _noteDragged = false; return; }
-    const cell = _cellFromEvent(e);
-    if (!cell) return;
-    // Click normal con selección activa → deseleccionar (sin añadir nota)
-    if (_selActive) { selectionClear(); return; }
-    if (!_dragging) toggleCell(cell.step, cell.note);
+/** Clave "nota,paso" de la nota que ocupa (step, note), o null si es un hueco. */
+function _noteKeyAt(step, note) {
+    const prefix = `${note},`;
+    for (const [key, cell] of Object.entries(state.gridData.cells)) {
+        if (!key.startsWith(prefix)) continue;
+        const start = parseInt(key.slice(prefix.length));
+        if (step >= start && step < start + (cell.duration || 1)) return key;
+    }
+    return null;
 }
 
 function _onMouseDown(e) {
+    if (e.button !== 0) return;
     const cell = _cellFromEvent(e);
     if (!cell) return;
 
@@ -242,43 +270,109 @@ function _onMouseDown(e) {
         return;
     }
 
-    if (e.shiftKey) {
-        // Iniciar selección rectangular
-        _selDragging  = true;
-        _selActive    = false;
-        _selCells     = new Set();
-        _selDragStart = { step: cell.step, rowIndex: cell.rowIndex };
-        _selDragEnd   = { step: cell.step, rowIndex: cell.rowIndex };
-        e.preventDefault();
-        return;
-    }
-
     if (e.ctrlKey) {
         editVelocity(cell.step, cell.note);
         return;
     }
 
-    // Click plano sobre una nota ya seleccionada → arrastrar la selección entera
-    // para reposicionarla en el grid (pasos y semitonos).
-    if (_selCells.size > 0 && _cellInSelection(cell.step, cell.note)) {
-        _movingSel    = true;
-        _moveStart    = { step: cell.step, rowIndex: cell.rowIndex };
-        _moveSnapshot = _snapshotSelection();
-        _moveDelta    = { dStep: 0, dRow: 0 };
-        // Backup completo del grid: permite restaurar colisiones sobrescritas
-        // durante la previsualización y registrar un único punto de historia.
-        _moveGridBak  = {};
-        for (const [k, v] of Object.entries(state.gridData.cells)) _moveGridBak[k] = { ...v };
-        _moveTotalBak = state.totalSteps;
+    // Borde de inicio/fin de una nota → redimensionarla
+    const edge = _edgeHit(e);
+    if (edge) {
+        _startResize(edge);
         e.preventDefault();
         return;
     }
 
-    _dragging        = true;
-    _dragStartStep   = cell.step;
-    _dragStartNote   = cell.note;
-    _dragCurrentStep = cell.step;
+    // Aún no se sabe si es clic o arrastre: se decide en mousemove / mouseup
+    _press = { x: e.clientX, y: e.clientY, cell, noteKey: _noteKeyAt(cell.step, cell.note), shift: e.shiftKey };
     e.preventDefault();
+}
+
+/** El ratón se ha movido lo bastante desde mousedown: empezar el arrastre que toque. */
+function _beginDrag(e) {
+    const p = _press;
+    _press = null;
+
+    // Modo dibujo y hueco vacío → nota larga en la fila de partida
+    if (_drawMode && !p.noteKey) {
+        _drawing = { note: p.cell.note, startStep: p.cell.step, curStep: p.cell.step };
+        _updateDraw(e);
+        return;
+    }
+
+    // Desde una nota → moverla. Si no estaba seleccionada, pasa a ser la selección
+    // (con Mayús se añade a la que hubiera) y se mueve todo lo seleccionado.
+    if (p.noteKey) {
+        if (!_selCells.has(p.noteKey)) {
+            if (!p.shift) _selCells = new Set();
+            _selCells.add(p.noteKey);
+            _selActive = true;
+            _updateFragmentButtons();
+        }
+        _movingSel    = true;
+        canvas.style.cursor = 'move';   // ✥ mientras se arrastra
+        _moveStart    = { step: p.cell.step, rowIndex: p.cell.rowIndex };
+        _moveDelta    = { dStep: 0, dRow: 0 };
+        // Grid de partida de la sesión (restaura las notas pisadas) y estado
+        // actual (un único punto de historia para este arrastre).
+        _beginMoveSession();
+        _moveHistBak  = { cells: _cloneCells(state.gridData.cells), totalSteps: state.totalSteps };
+        return;
+    }
+
+    // Desde un hueco vacío → rectángulo de selección (Mayús: se añade a la actual)
+    _selBase      = p.shift ? new Set(_selCells) : new Set();
+    _selDragging  = true;
+    _selDragStart = { step: p.cell.step, rowIndex: p.cell.rowIndex };
+    _selDragEnd   = _coordsFromEvent(e);
+}
+
+/** Mousedown + mouseup sin arrastrar: el clic de siempre. */
+function _click(p) {
+    if (p.shift) {
+        // Mayús + clic en una nota: añadirla o quitarla de la selección
+        if (!p.noteKey) return;
+        if (_selCells.has(p.noteKey)) _selCells.delete(p.noteKey); else _selCells.add(p.noteKey);
+        _selActive = _selCells.size > 0;
+        drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+        _updateFragmentButtons();
+        return;
+    }
+    // Con selección activa → deseleccionar (sin crear ni borrar notas)
+    if (_selActive) { selectionClear(); return; }
+    toggleCell(p.cell.step, p.cell.note);
+}
+
+// ---- Modo dibujo: crear una nota larga arrastrando (con previsualización) ----
+
+/** Activa / desactiva el modo dibujo (tecla B o botón ✏ de la barra). */
+export function toggleDrawMode(force) {
+    _drawMode = typeof force === 'boolean' ? force : !_drawMode;
+    canvas.classList.toggle('draw-mode', _drawMode);
+    document.getElementById('drawModeBtn')?.classList.toggle('btn-active', _drawMode);
+    return _drawMode;
+}
+
+export function isDrawMode() { return _drawMode; }
+
+function _updateDraw(e) {
+    const step = _coordsFromEvent(e).step;
+    if (step === _drawing.curStep && e.type !== 'mousedown') return;
+    _drawing.curStep = step;
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+}
+
+function _finishDraw() {
+    const d = _drawing;
+    _drawing = null;
+    const start    = Math.min(d.startStep, d.curStep);
+    const duration = Math.abs(d.curStep - d.startStep) + 1;
+    historyPush();
+    const key = `${d.note},${start}`;
+    state.gridData.cells[key] = { duration, velocity: state.gridData.cells[key]?.velocity || 40 };
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+    scheduleHarmonicAnalysis();
+    tabMarkDirty();
 }
 
 /** ¿La celda (step,note) pertenece a una nota seleccionada (incluyendo su duración)? */
@@ -303,6 +397,43 @@ function _snapshotSelection() {
         snap.push({ note: parseInt(noteStr), step: parseInt(stepStr), duration: cell.duration, velocity: cell.velocity });
     }
     return snap;
+}
+
+function _cloneCells(cells) {
+    const out = {};
+    for (const [k, v] of Object.entries(cells)) out[k] = { ...v };
+    return out;
+}
+
+/** Huella del grid + selección: si cambia, hubo otra edición y la sesión acaba. */
+function _moveSig() {
+    return state.totalSteps + '|' + [..._selCells].join(';') + '|' + JSON.stringify(state.gridData.cells);
+}
+
+/**
+ * Continúa la sesión de movimiento si nada ha cambiado desde el último
+ * movimiento; si no, empieza una nueva desde el grid actual. Deja listos
+ * _moveGridBak, _moveTotalBak y _moveSnapshot (posiciones de partida).
+ */
+function _beginMoveSession() {
+    if (!_moveSession || _moveSession.sig !== _moveSig()) {
+        _moveSession = {
+            gridBak:  _cloneCells(state.gridData.cells),
+            totalBak: state.totalSteps,
+            snapshot: _snapshotSelection(),
+            dStep: 0, dRow: 0, sig: null,
+        };
+    }
+    _moveGridBak  = _moveSession.gridBak;
+    _moveTotalBak = _moveSession.totalBak;
+    _moveSnapshot = _moveSession.snapshot;
+}
+
+/** Guarda el desplazamiento total aplicado y la huella resultante. */
+function _endMoveSession(dStep, dRow) {
+    _moveSession.dStep = dStep;
+    _moveSession.dRow  = dRow;
+    _moveSession.sig   = _moveSig();
 }
 
 /**
@@ -362,7 +493,7 @@ function _applyMoveFromSnapshot(dStep, dRow) {
 
 /** Previsualiza el movimiento en vivo mientras se arrastra (sin tocar history). */
 function _previewMove(dStep, dRow) {
-    const cl = _clampMoveDelta(dStep, dRow);
+    const cl = _clampMoveDelta(dStep + _moveSession.dStep, dRow + _moveSession.dRow);
     _moveDelta = { dStep, dRow };   // guardamos el bruto para comparar en el próximo move
     _applyMoveFromSnapshot(cl.dStep, cl.dRow);
     drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
@@ -372,31 +503,207 @@ function _previewMove(dStep, dRow) {
 /** Finaliza el arrastre de la selección: confirma posición, refresca análisis. */
 function _finishMove() {
     _movingSel = false;
+    canvas.style.cursor = '';   // el siguiente movimiento del ratón decide el cursor
     const moved = _moveDelta && (_moveDelta.dStep !== 0 || _moveDelta.dRow !== 0);
     if (moved) {
-        // Registrar UN punto de historia con el estado PREVIO al movimiento (el backup),
-        // luego confirmar el delta final ya clampado. _applyMoveFromSnapshot restaura el
-        // backup internamente, así que el push captura el grid pre-arrastre.
-        const cl = _clampMoveDelta(_moveDelta.dStep, _moveDelta.dRow);
-        state.gridData.cells = {};
-        for (const [k, v] of Object.entries(_moveGridBak)) state.gridData.cells[k] = { ...v };
-        state.totalSteps = _moveTotalBak;
+        // Registrar UN punto de historia con el estado PREVIO a este arrastre,
+        // luego confirmar el delta total (sesión + arrastre) ya clampado.
+        const cl = _clampMoveDelta(_moveDelta.dStep + _moveSession.dStep, _moveDelta.dRow + _moveSession.dRow);
+        state.gridData.cells = _cloneCells(_moveHistBak.cells);
+        state.totalSteps     = _moveHistBak.totalSteps;
         historyPush();
         _applyMoveFromSnapshot(cl.dStep, cl.dRow);
-        _noteDragged = true;        // suprime el click que el navegador dispara tras el arrastre
+        _endMoveSession(cl.dStep, cl.dRow);
         drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
         drawTimelineRuler();
         scheduleHarmonicAnalysis();
         tabMarkDirty();
+    } else {
+        // Sin desplazamiento: la nota pudo quedar seleccionada al empezar → mostrarlo
+        drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
     }
     _moveStart    = null;
     _moveSnapshot = null;
     _moveDelta    = null;
     _moveGridBak  = null;
+    _moveHistBak  = null;
     _updateFragmentButtons();
 }
 
+// ---- Redimensionado de notas por sus bordes ----
+
+/**
+ * ¿Está el ratón sobre el borde de inicio o de fin de alguna nota de su fila?
+ * Zona sensible: min(6px, ancho/3), para que la parte central de la nota siga
+ * siendo clicable incluso con el zoom mínimo. Si dos notas se tocan (fin de una =
+ * inicio de otra) gana la nota que queda bajo el ratón.
+ * Devuelve { note, step, edge: 'start'|'end' } o null.
+ */
+function _edgeHit(e) {
+    if (!state.gridData) return null;
+    const { x, y } = _mouseXY(e);
+    const rowIndex = Math.floor(y / state.rowHeight);
+    if (rowIndex < 0 || rowIndex >= state.noteRows.length) return null;
+    const note   = state.noteRows[rowIndex];
+    const prefix = `${note},`;
+    const sw     = state.stepWidth;
+
+    let best = null;
+    for (const [key, cell] of Object.entries(state.gridData.cells)) {
+        if (!key.startsWith(prefix)) continue;
+        const step = parseInt(key.slice(prefix.length));
+        const x0   = step * sw;
+        const x1   = (step + cell.duration) * sw;
+        const hit  = Math.min(6, (x1 - x0) / 3);
+        const inside = x >= x0 && x < x1;
+        let edge = null, dist = Infinity;
+        if (Math.abs(x - x0) <= hit)      { edge = 'start'; dist = Math.abs(x - x0); }
+        else if (Math.abs(x - x1) <= hit) { edge = 'end';   dist = Math.abs(x - x1); }
+        if (!edge) continue;
+        // Preferir la nota que contiene al ratón; si no, la del borde más cercano
+        if (!best || (inside && !best.inside) || (inside === best.inside && dist < best.dist)) {
+            best = { note, step, edge, inside, dist };
+        }
+    }
+    return best ? { note: best.note, step: best.step, edge: best.edge } : null;
+}
+
+/**
+ * Datos de una nota para redimensionarla: posición original y límites que le
+ * ponen sus notas vecinas de la misma fila (el borde se detiene al llegar a ellas).
+ */
+function _resizeMember(note, step) {
+    const cell    = state.gridData.cells[`${note},${step}`];
+    const origEnd = step + cell.duration;
+    const prefix  = `${note},`;
+    let minStart = 0, maxEnd = Infinity;
+    for (const [key, c] of Object.entries(state.gridData.cells)) {
+        if (!key.startsWith(prefix)) continue;
+        const s = parseInt(key.slice(prefix.length));
+        if (s === step) continue;
+        if (s < step)         minStart = Math.max(minStart, Math.min(step, s + c.duration));
+        else if (s >= origEnd) maxEnd  = Math.min(maxEnd, s);
+    }
+    return { note, origStep: step, origEnd, velocity: cell.velocity, minStart, maxEnd };
+}
+
+/**
+ * Inicia el redimensionado. Si la nota agarrada forma parte de una selección de
+ * varias notas, se redimensionan TODAS en los mismos cuadros (mismo delta).
+ */
+function _startResize({ note, step, edge }) {
+    const grabbedKey = `${note},${step}`;
+    const keys = (_selCells.size > 1 && _selCells.has(grabbedKey)) ? [..._selCells] : [grabbedKey];
+    const members = keys
+        .filter(k => state.gridData.cells[k])
+        .map(k => { const [n, s] = k.split(',').map(Number); return _resizeMember(n, s); });
+    const g = members.find(m => m.note === note && m.origStep === step);
+
+    // Rango de delta permitido para que ninguna nota del grupo baje de 1 cuadro
+    // ni pase de su vecina (fin: mover el fin; inicio: mover el inicio)
+    let dMin = -Infinity, dMax = Infinity;
+    for (const m of members) {
+        if (edge === 'end') {
+            dMin = Math.max(dMin, (m.origStep + 1) - m.origEnd);
+            dMax = Math.min(dMax, m.maxEnd - m.origEnd);
+        } else {
+            dMin = Math.max(dMin, m.minStart - m.origStep);
+            dMax = Math.min(dMax, (m.origEnd - 1) - m.origStep);
+        }
+    }
+
+    const gridBak = {};
+    for (const [k, v] of Object.entries(state.gridData.cells)) gridBak[k] = { ...v };
+
+    _resizing = {
+        edge, members, group: members.length > 1, dMin, dMax, delta: 0,
+        // Nota agarrada (etiqueta y referencia del ratón)
+        note, origStep: g.origStep, origEnd: g.origEnd, curStart: g.origStep, curEnd: g.origEnd,
+        gridBak, totalBak: state.totalSteps, selBak: new Set(_selCells),
+    };
+    canvas.style.cursor = 'ew-resize';
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);   // etiqueta con el nº de cuadrados
+}
+
+/**
+ * Coloca las notas del redimensionado con el delta dado, partiendo del backup
+ * (sin history). Recibe el estado por parámetro: _finishResize ya ha puesto
+ * _resizing a null cuando la llama. Actualiza la selección (las claves cambian
+ * al mover el inicio).
+ */
+function _applyResize(r, delta) {
+    state.gridData.cells = {};
+    for (const [k, v] of Object.entries(r.gridBak)) state.gridData.cells[k] = { ...v };
+    state.totalSteps = r.totalBak;
+    const sel = new Set(r.selBak);
+    for (const m of r.members) delete state.gridData.cells[`${m.note},${m.origStep}`];
+    for (const m of r.members) {
+        const start = r.edge === 'start' ? m.origStep + delta : m.origStep;
+        const end   = r.edge === 'end'   ? m.origEnd  + delta : m.origEnd;
+        state.gridData.cells[`${m.note},${start}`] = { duration: end - start, velocity: m.velocity };
+        if (sel.delete(`${m.note},${m.origStep}`)) sel.add(`${m.note},${start}`);
+        // Ampliar el grid por la derecha si la nota rebasa el final
+        if (end > state.totalSteps) state.totalSteps = end;
+    }
+    _selCells = sel;
+}
+
+/** Arrastre en curso: el borde se ajusta a la línea de paso más cercana al ratón. */
+function _updateResize(e) {
+    const r = _resizing;
+    const boundary = Math.round(_mouseXY(e).x / state.stepWidth);
+    const raw   = boundary - (r.edge === 'end' ? r.origEnd : r.origStep);
+    const delta = Math.max(r.dMin, Math.min(r.dMax, raw));
+    if (delta === r.delta) return;
+    r.delta    = delta;
+    r.curStart = r.edge === 'start' ? r.origStep + delta : r.origStep;
+    r.curEnd   = r.edge === 'end'   ? r.origEnd  + delta : r.origEnd;
+    _applyResize(r, delta);
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+    drawTimelineRuler();
+}
+
+/**
+ * Fin del arrastre: un único punto de historia con el estado previo.
+ * (Un clic sobre el borde no crea ni borra notas: el clic se gestiona en
+ * mouseup solo cuando no hubo redimensionado.)
+ */
+function _finishResize() {
+    const r = _resizing;
+    _resizing = null;
+    canvas.style.cursor = '';
+    if (r.delta === 0) {
+        drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);   // quitar la etiqueta
+        return;
+    }
+
+    state.gridData.cells = {};
+    for (const [k, v] of Object.entries(r.gridBak)) state.gridData.cells[k] = { ...v };
+    state.totalSteps = r.totalBak;
+    historyPush();
+    _applyResize(r, r.delta);
+
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+    drawTimelineRuler();
+    scheduleHarmonicAnalysis();
+    tabMarkDirty();
+    _updateFragmentButtons();
+}
+
+// Seguir el arrastre del borde / de la nota en dibujo aunque el ratón salga del canvas
+function _onDocumentMouseMove(e) {
+    if (_resizing) _updateResize(e);
+    else if (_drawing) _updateDraw(e);
+}
+
 function _onMouseMove(e) {
+    if (_resizing || _drawing) return;   // los gestiona _onDocumentMouseMove
+    // Pulsado pero aún sin decidir: al pasar el umbral empieza el arrastre que toque
+    if (_press) {
+        if (Math.hypot(e.clientX - _press.x, e.clientY - _press.y) < _DRAG_PX) return;
+        _beginDrag(e);
+        if (_drawing) return;
+    }
     if (_movingSel) {
         const c = _coordsFromEvent(e);
         const dStep = c.step     - _moveStart.step;
@@ -411,16 +718,31 @@ function _onMouseMove(e) {
         drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
         return;
     }
-    if (!_dragging) return;
-    const cell = _cellFromEvent(e);
-    if (cell) _dragCurrentStep = cell.step;
+    // Sin arrastre: flecha ↔ al pasar sobre el borde de una nota
+    // Sin arrastre: ↔ en el borde de una nota · ✥ (mover) sobre una nota seleccionada
+    const mods = e.ctrlKey || e.shiftKey || e.altKey;
+    canvas.style.cursor = (!mods && _edgeHit(e)) ? 'ew-resize'
+                        : (!mods && _overSelectedNote(e)) ? 'move' : '';
 }
 
+/** ¿El ratón está sobre una nota que forma parte de la selección? */
+function _overSelectedNote(e) {
+    if (_selCells.size === 0) return false;
+    const cell = _cellFromEvent(e);
+    if (!cell) return false;
+    const key = _noteKeyAt(cell.step, cell.note);
+    return !!key && _selCells.has(key);
+}
+
+/**
+ * Fin de cualquier gesto (el mouseup del canvas también llega aquí por burbuja,
+ * así que se gestiona todo en un único sitio, dentro o fuera del canvas).
+ */
 function _onDocumentMouseUp(e) {
-    if (_movingSel) {
-        _finishMove();
-        return;
-    }
+    if (e.button !== 0) return;
+    if (_resizing) { _finishResize(); return; }
+    if (_drawing)  { _finishDraw();   return; }
+    if (_movingSel) { _finishMove();  return; }
     if (_selDragging) {
         _selDragging = false;
         _selDragEnd  = _coordsFromEvent(e);
@@ -428,29 +750,14 @@ function _onDocumentMouseUp(e) {
         _selActive = _selCells.size > 0;
         drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
         _updateFragmentButtons();   // habilitar Copiar/Eliminar con la selección
+        return;
     }
-}
-
-function _onMouseUp(e) {
-    if (_movingSel) { _finishMove(); return; }
-    if (!_dragging) return;
-    _dragging = false;
-
-    // Si el arrastre fue sobre la misma nota: ajustar duración
-    const cell = _cellFromEvent(e);
-    if (cell && cell.note === _dragStartNote && _dragStartStep !== _dragCurrentStep) {
-        _noteDragged = true;   // suprimir el click que el navegador dispara justo después
-        historyPush();
-        const start    = Math.min(_dragStartStep, _dragCurrentStep);
-        const duration = Math.abs(_dragCurrentStep - _dragStartStep) + 1;
-        const key      = `${_dragStartNote},${start}`;
-        state.gridData.cells[key] = { duration, velocity: state.gridData.cells[key]?.velocity || 40 };
-        drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
-        scheduleHarmonicAnalysis();
+    // Pulsado y soltado sin pasar el umbral de arrastre → clic
+    if (_press) {
+        const p = _press;
+        _press = null;
+        _click(p);
     }
-
-    _dragStartStep   = null;
-    _dragCurrentStep = null;
 }
 
 // ---- Operaciones de fragmento A-B ----
@@ -458,7 +765,7 @@ function _onMouseUp(e) {
 export function copyFragment() {
     // Si hay selección rectangular activa, el botón copia la selección.
     if (_selCells.size > 0) { selectionCopy(); return; }
-    if (!state.loopAB || state.loopA < 0 || state.loopB <= state.loopA) return;
+    if (state.loopA < 0 || state.loopB <= state.loopA) return;   // región del bucle (activo o no)
     const cells = [];
     for (const [key, cell] of Object.entries(state.gridData.cells)) {
         const [noteStr, stepStr] = key.split(',');
@@ -508,16 +815,15 @@ export function pasteFragment() {
  */
 export function moveSelection(dStep, dRow) {
     if (_selCells.size === 0) return false;
-    _moveSnapshot = _snapshotSelection();
-    _moveGridBak  = {};
-    for (const [k, v] of Object.entries(state.gridData.cells)) _moveGridBak[k] = { ...v };
-    _moveTotalBak = state.totalSteps;
+    _beginMoveSession();
 
-    const cl = _clampMoveDelta(dStep, dRow);
-    if (cl.dStep === 0 && cl.dRow === 0) { _moveSnapshot = _moveGridBak = null; return true; }
+    const s0 = _moveSession;
+    const cl = _clampMoveDelta(dStep + s0.dStep, dRow + s0.dRow);
+    if (cl.dStep === s0.dStep && cl.dRow === s0.dRow) { _moveSnapshot = _moveGridBak = null; return true; }
 
     historyPush();
     _applyMoveFromSnapshot(cl.dStep, cl.dRow);
+    _endMoveSession(cl.dStep, cl.dRow);
     drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
     drawTimelineRuler();
     scheduleHarmonicAnalysis();
@@ -530,7 +836,7 @@ export function moveSelection(dStep, dRow) {
 export function deleteFragment() {
     // Si hay selección rectangular activa, el botón borra la selección.
     if (_selCells.size > 0) { selectionDelete(); return; }
-    if (!state.loopAB || state.loopA < 0 || state.loopB <= state.loopA) return;
+    if (state.loopA < 0 || state.loopB <= state.loopA) return;   // región del bucle (activo o no)
     historyPush();
     const fragLen = state.loopB - state.loopA;
     const newCells = {};
@@ -559,7 +865,9 @@ function _selectionFromRect() {
     const r2 = Math.max(_selDragStart.rowIndex, _selDragEnd.rowIndex);
     const s1 = Math.min(_selDragStart.step,     _selDragEnd.step);
     const s2 = Math.max(_selDragStart.step,     _selDragEnd.step);
-    _selCells = new Set();
+    // Con Mayús se parte de la selección que había (se añade); sin Mayús, de cero
+    _selCells = new Set(_selBase);
+    _selBase  = new Set();
     for (const [key, cell] of Object.entries(state.gridData.cells)) {
         const [noteStr, stepStr] = key.split(',');
         const step     = parseInt(stepStr);
@@ -609,7 +917,7 @@ export function selectionClear() {
 }
 
 export function _updateFragmentButtons() {
-    const hasRange = state.loopAB && state.loopA >= 0 && state.loopB > state.loopA;
+    const hasRange = state.loopA >= 0 && state.loopB > state.loopA;   // región del bucle
     const hasSel   = _selCells.size > 0;
     const hasFrag  = !!state._clipboardFragment;
     // Copiar/Eliminar operan sobre la selección rectangular O el rango A→B.
@@ -636,6 +944,26 @@ export function getSelectionState() {
  * Set/objetos (no copias) — solo para lectura durante el render.
  */
 export function getSelCells()   { return _selCells; }
+
+/**
+ * Nota que se está estirando/encogiendo (borde) o creando (modo dibujo), o null.
+ * piano-roll.js lo usa para pintar la etiqueta con el nº de cuadrados y, al
+ * crear, la previsualización de la nota (`preview: true`).
+ * @returns {{ note, start, end, edge: 'start'|'end', preview?: boolean } | null}
+ */
+export function getResizeInfo() {
+    if (_drawing) {
+        const start = Math.min(_drawing.startStep, _drawing.curStep);
+        const end   = Math.max(_drawing.startStep, _drawing.curStep) + 1;
+        return { note: _drawing.note, start, end,
+                 edge: _drawing.curStep >= _drawing.startStep ? 'end' : 'start', preview: true };
+    }
+    if (!_resizing) return null;
+    const r = _resizing;
+    // En grupo, la etiqueta muestra el cambio relativo (+2, −1…) que se aplica a todas
+    const label = r.group ? (r.delta > 0 ? `+${r.delta}` : r.delta < 0 ? `−${-r.delta}` : '±0') : undefined;
+    return { note: r.note, start: r.curStart, end: r.curEnd, edge: r.edge, label };
+}
 export function getSelDrag()    { return { dragging: _selDragging, start: _selDragStart, end: _selDragEnd }; }
 
 /** Restaura el estado de selección (al restaurar un tab). */
@@ -650,10 +978,10 @@ export function setSelectionState(selCells, selActive) {
 // ---- Registro de eventos (llamado desde main.js) ----
 
 export function initCanvasEvents() {
-    canvas.addEventListener('click',     _onCanvasClick);
     canvas.addEventListener('mousedown', _onMouseDown);
     canvas.addEventListener('mousemove', _onMouseMove);
-    canvas.addEventListener('mouseup',   _onMouseUp);
-    // Capturar mouseup fuera del canvas (arrastre que termina fuera del área)
+    // El fin de cualquier gesto (clic incluido) se gestiona en el documento:
+    // así también funciona si se suelta el botón fuera del canvas.
     document.addEventListener('mouseup', _onDocumentMouseUp);
+    document.addEventListener('mousemove', _onDocumentMouseMove);
 }

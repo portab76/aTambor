@@ -56,15 +56,23 @@ export function buildRemainingSequence(motorMap, fromStep) {
 // ── F4 — buildRangeSequence ───────────────────────────────────
 /**
  * Construye la secuencia solo para el rango [fromStep, toStep).
- * Usado por el loop A-B para enviar al ESP32 únicamente ese fragmento.
+ * Usado por el bucle (región loopA–loopB) y por el avance por lotes de acordes.
+ *
+ * Con `loop: true` la secuencia termina en `r;` en vez de `p;`: el firmware
+ * activa su repetición nativa (modoRepeticion) y vuelve a tocar el tramo sin
+ * huecos ni reenvíos hasta STOP. En ese modo no se envían marcadores de
+ * sincronía `c`: su corrección se acumularía de una vuelta a otra, y el
+ * firmware ya reinicia su reloj al empezar cada vuelta.
  *
  * @param {Array}  motorMap
  * @param {number} fromStep  — paso de inicio (loopA)
  * @param {number} toStep    — paso de fin exclusivo (loopB)
+ * @param {Object} [opts]
+ * @param {boolean} [opts.loop=false]  repetir en el ESP32 (terminar en r;)
  * @returns {string}
  */
-export function buildRangeSequence(motorMap, fromStep, toStep) {
-    return _buildSequence(motorMap, fromStep, toStep);
+export function buildRangeSequence(motorMap, fromStep, toStep, { loop = false } = {}) {
+    return _buildSequence(motorMap, fromStep, toStep, { loop });
 }
 
 // ── F5 — buildLedMappingCmd ───────────────────────────────────
@@ -145,7 +153,7 @@ export function validateSequenceSize(cmd, maxBytes = 8000 ) {
  * @param {number} endStep    — paso de fin (exclusivo)
  * @returns {string}
  */
-function _buildSequence(motorMap, startStep, endStep) {
+function _buildSequence(motorMap, startStep, endStep, { loop = false } = {}) {
     if (!state.gridData || !state.gridData.cells) return '';
 
     const stepMs   = MS_PER_STEP();   // ms por semicorchea
@@ -303,17 +311,30 @@ function _buildSequence(motorMap, startStep, endStep) {
 
         cmd += `m ${cfg.motor}; o ${cfg.homePwm};\n`;
 
-        // cursorMs: posición temporal del "cabezal de escritura" para este motor
-        let cursorMs = 0;
+        // La cola de cada motor debe durar EXACTAMENTE totalMs y cada golpe
+        // empezar en su instante. El firmware repite el bucle (r;) cuando acaba
+        // la cola MÁS LARGA y encadena los APPEND por motor, así que si una cola
+        // se alarga (nota que cruza el final del tramo, golpe que se solapa con
+        // el siguiente) ese motor y el bucle entero se desfasan del audio, y el
+        // desfase crece en cada vuelta.
+        //
+        // Por eso: (1) cada nota, con su retracción, se recorta para acabar antes
+        // del siguiente golpe del mismo motor y antes del final del tramo; y
+        // (2) los tiempos se emiten como diferencias de instantes absolutos ya
+        // redondeados, para que el redondeo a ms no se acumule.
+        let cursorMs = 0;   // instante absoluto (ms enteros) ya escrito en la cola
+        const emit = (untilMs, vel) => {
+            const t = Math.round(untilMs) - cursorMs;
+            if (t <= 0) return;
+            cmd += `t ${t}; v ${vel};\n`;
+            cursorMs += t;
+        };
 
-        for (const ev of merged) {
+        for (let j = 0; j < merged.length; j++) {
+            const ev      = merged[j];
             const startMs = ev.step * stepMs;
-
-            // Silencio previo hasta el inicio de esta nota
-            const restMs = startMs - cursorMs;
-            if (restMs > 0) {
-                cmd += `t ${Math.round(restMs)}; v 0;\n`;
-            }
+            const nextMs  = j + 1 < merged.length ? merged[j + 1].step * stepMs : Infinity;
+            const roomMs  = Math.min(totalMs, nextMs) - startMs;   // ≥ stepMs
 
             // Velocidad real del golpe: la velocity del grid (escala 0-127) ya
             // viene comprimida al rango del motor desde el import, así que aquí
@@ -323,39 +344,46 @@ function _buildSequence(motorMap, startStep, endStep) {
             const { max: vMax } = _mmVelRange(cfg);
             const velEsp32 = Math.min(vMax, Math.round(ev.velocity / 127 * 100));
 
-            const hitMs  = Math.min(HIT_MS, stepMs - 10);
-            const holdMs = Math.max(0, ev.duration * stepMs - hitMs - RETRACT_MS);
+            const hitMs   = Math.min(HIT_MS, stepMs - 10);
+            let retractMs = RETRACT_MS;
+            let holdMs    = Math.max(0, ev.duration * stepMs - hitMs - retractMs);
+            if (hitMs + holdMs + retractMs > roomMs) {
+                holdMs = Math.max(0, roomMs - hitMs - retractMs);
+                // Último golpe del tramo sin hueco para la retracción completa:
+                // se acorta (roomMs ≥ stepMs > hitMs + 10, nunca queda a 0).
+                if (hitMs + retractMs > roomMs) retractMs = roomMs - hitMs;
+            }
 
+            emit(startMs, 0);                                  // silencio previo
             if (velEsp32 <= 0) {
                 // Velocity 0 → la nota no golpea: solo consume su tiempo en silencio.
-                const silentMs = hitMs + holdMs + RETRACT_MS;
-                cmd += `t ${Math.round(silentMs)}; v 0;\n`;
+                emit(startMs + hitMs + holdMs + retractMs, 0);
             } else {
-                cmd += `t ${hitMs}; v ${velEsp32};\n`;
-                if (holdMs > 0) cmd += `t ${Math.round(holdMs)}; v ${velEsp32};\n`;
-                cmd += `t ${RETRACT_MS}; v 0;\n`;
+                emit(startMs + hitMs, velEsp32);
+                emit(startMs + hitMs + holdMs, velEsp32);
+                emit(startMs + hitMs + holdMs + retractMs, 0);
             }
-            cursorMs = startMs + hitMs + holdMs + RETRACT_MS;
         }
 
         // Silencio final hasta completar el ciclo total
-        const remaining = totalMs - cursorMs;
-        if (remaining > 0) {
-            cmd += `t ${Math.round(remaining)}; v 0;\n`;
-        }
+        emit(totalMs, 0);
     }
 
     // ── Marcadores de sincronía en límites de compás ─────────────
     // El firmware mide el drift I2C acumulado en cada compás y
     // corrige los timestamps de eventos futuros en consecuencia.
-    const stepsPerMeasure = (state.currentTimeSig && state.currentTimeSig.stepsPerMeasure)
-        ? state.currentTimeSig.stepsPerMeasure : 16;
-    const firstBoundary = Math.ceil((startStep + 1) / stepsPerMeasure) * stepsPerMeasure;
-    for (let s = firstBoundary; s < endStep; s += stepsPerMeasure) {
-        cmd += `c ${Math.round((s - startStep) * stepMs)};\n`;
+    // (En bucle no se envían: ver buildRangeSequence.)
+    if (!loop) {
+        const stepsPerMeasure = (state.currentTimeSig && state.currentTimeSig.stepsPerMeasure)
+            ? state.currentTimeSig.stepsPerMeasure : 16;
+        const firstBoundary = Math.ceil((startStep + 1) / stepsPerMeasure) * stepsPerMeasure;
+        for (let s = firstBoundary; s < endStep; s += stepsPerMeasure) {
+            cmd += `c ${Math.round((s - startStep) * stepMs)};\n`;
+        }
     }
 
-    cmd += 'p;\n';
+    // p; = tocar una vez · r; = repetir (bucle nativo del firmware) hasta STOP
+    cmd += loop ? 'r;\n' : 'p;\n';
     return cmd;
 }
 

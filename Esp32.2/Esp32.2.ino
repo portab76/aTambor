@@ -4,6 +4,7 @@
 #include <FastLED.h>
 #include <WiFi.h>
 #include "web_server.h"
+#include <esp_system.h>
 
 // ============================================================
 // CONFIGURACIÓN PCA9685 Y SERVOS — MULTI-PCA DINÁMICO
@@ -80,7 +81,9 @@ struct MovimientoMotor {
   bool     invertido;   // Invertir dirección del golpe
 };
 
-struct EventoMotor {
+// Empaquetado (7 bytes en vez de 8 con padding): con MAX_EVENTOS = 7000 ahorra
+// ~7 KB de DRAM estática, necesarios para que el .bss quepa en dram0_0_seg.
+struct __attribute__((packed)) EventoMotor {
   uint32_t timestamp;   // ms desde inicio de reproducción
   uint8_t  motor;
   uint16_t posicion;    // valor PWM calculado
@@ -134,6 +137,28 @@ uint16_t  g_eventoActual = 0;   // índice del próximo evento a ejecutar
 
 uint32_t noteOnTimestamp[MAX_SERVOS_ABS];  // millis() del último NoteOn
 bool     noteOnActive[MAX_SERVOS_ABS];     // true = motor en posición de golpe
+
+// ── Robot como instrumento en vivo (MIDI Digger loop) ─────────
+// LOG_NOTAS 0: N/F/n/f/y no escriben en el log (una línea por nota
+//   bloquea el TX serie y retrasa los acordes). Errores siguen saliendo.
+// I2C_HZ: velocidad de los dos buses I2C hacia los PCA9685
+//   (100000 = la de antes; 400000 = 4× más rápido escribiendo acordes).
+#define LOG_NOTAS 0
+#define I2C_HZ    400000
+
+// Notas programadas: n <t> motor vel; / f <t> motor;
+// t = millis() del ESP32 en que debe sonar (el host lo calcula con 'y').
+// Así el ritmo no depende del jitter del PC ni del USB.
+#define MAX_NOTAS_PROG    96
+#define NOTA_PROG_MAX_ADELANTO 10000   // ms: más lejos que esto = error
+struct NotaProg { uint32_t t; uint8_t motor; uint8_t vel; bool on; bool usada; };
+NotaProg notasProg[MAX_NOTAS_PROG];
+uint8_t  numNotasProg = 0;
+void notaOn(uint8_t motor, uint8_t vel);
+void notaOff(uint8_t motor);
+void programarNota(const String& argumento, bool on);
+void ejecutarNotasProgramadas();
+void borrarNotasProgramadas();
 
 // Parámetros de beat (enviados por el browser en el header de PLAY)
 uint32_t  g_stepMs       = 0;   // ms por semicorchea (0 = beat desactivado)
@@ -236,6 +261,24 @@ void logMessage(const String& mensaje) {
   agregarLog(mensaje);
 }
 
+// Motivo del último reinicio, para ver en el log si fue un apagón
+// (BROWNOUT = la fuente no aguanta los servos) o un cuelgue (PANIC/WDT).
+const char* nombreReinicio(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:   return "POWERON";
+    case ESP_RST_EXT:       return "EXT";
+    case ESP_RST_SW:        return "SW";
+    case ESP_RST_PANIC:     return "PANIC";
+    case ESP_RST_INT_WDT:   return "INT_WDT";
+    case ESP_RST_TASK_WDT:  return "TASK_WDT";
+    case ESP_RST_WDT:       return "WDT";
+    case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+    case ESP_RST_BROWNOUT:  return "BROWNOUT";
+    case ESP_RST_SDIO:      return "SDIO";
+    default:                return "UNKNOWN";
+  }
+}
+
 // ============================================================
 // SETUP Y LOOP
 // ============================================================
@@ -243,6 +286,8 @@ void logMessage(const String& mensaje) {
 void setup() {
   Serial.begin(115200);
   while (!Serial) delay(10);
+
+  Serial.println("Reinicio: " + String(nombreReinicio(esp_reset_reason())));
 
   Wire.begin(SDA_BUS0, SCL_BUS0);
   Wire1.begin(SDA_BUS1, SCL_BUS1);
@@ -285,6 +330,10 @@ void setup() {
                  " | Highest slot: " + String(highestSlot) +
                  " | Active motors: 0-" + String(numServosActive - 1));
 
+  // Después de begin() de los PCA (la librería puede reiniciar el bus).
+  Wire.setClock(I2C_HZ);
+  Wire1.setClock(I2C_HZ);
+
   inicializarSistema();
   initMotorToLed();
 
@@ -316,9 +365,7 @@ void loop() {
     uint32_t ahora = millis();
     for (uint8_t i = 0; i < numServosActive; i++) {
       if (noteOnActive[i] && (ahora - noteOnTimestamp[i]) >= NOTE_ON_TIMEOUT_MS) {
-        setServoPWM(i, homePosicion[i]);
-        posicionActual[i] = homePosicion[i];
-        noteOnActive[i]   = false;
+        notaOff(i);
         logMessage("NoteOn TIMEOUT motor " + String(i) + " -> home (seguridad)");
       }
     }
@@ -369,6 +416,16 @@ void loop() {
       }
     }
   }
+
+  // Notas programadas (n/f) cuyo momento ha llegado.
+  // LEDs de N/F fuera de una secuencia: un solo show() por vuelta, así un
+  // acorde cuesta lo mismo que una nota. (Durante una secuencia el bucle de
+  // reproducción hace su propio show().)
+  ejecutarNotasProgramadas();
+  if (ledsDirty && !reproduciendo) {
+    FastLED.show();
+    ledsDirty = false;
+  }
 }
 
 // ============================================================
@@ -379,7 +436,10 @@ void procesarBufferComando() {
   String cmd = String(cmdBuffer);
   cmd.trim();
   if (cmd.length() == 0) return;
-  logMessage("CMD: " + cmd);
+  // Comandos de nota en vivo: sin eco (ver LOG_NOTAS).
+  char c0 = cmd[0];
+  bool deNota = (c0 == 'N' || c0 == 'F' || c0 == 'n' || c0 == 'f' || c0 == 'y');
+  if (LOG_NOTAS || !deNota) logMessage("CMD: " + cmd);
   procesarComandoCmd(cmd);
 }
 
@@ -437,12 +497,19 @@ void procesarComandoComun(char comando, const String& argumento) {
     case 'x':
       modoRepeticion    = false;
       detenerRepeticion = true;
+      borrarNotasProgramadas();
+      for (uint8_t i = 0; i < numServosActive; i++) noteOnActive[i] = false;
       detenerTodosServos();
       logMessage("Stop solicitado");
       break;
 
     case 'N': noteOn(argumento);                 break;
     case 'F': noteOff(argumento);               break;
+    case 'n': programarNota(argumento, true);    break;   // n t motor vel
+    case 'f': programarNota(argumento, false);   break;   // f t motor
+    case 'y':                                              // reloj: "y id" -> "y id <millis>"
+      Serial.println("y " + argumento + " " + String(millis()));
+      break;
 
     case 'd': debugEstadoServos();              break;
     case 'g': irAPosicionDirecta(argumento);    break;
@@ -1151,15 +1218,8 @@ void noteOn(const String& argumento) {
     return;
   }
 
-  int home  = homePosicion[motor];
-  int ajuste = map(vel, 1, 100, 1, SERVO_MAX - SERVO_MIN);
-  int hit   = constrain(home + ajuste, SERVO_MIN, SERVO_MAX);
-
-  setServoPWM(motor, hit);
-  posicionActual[motor]  = hit;
-  noteOnActive[motor]    = true;
-  noteOnTimestamp[motor] = millis();
-  logMessage("NoteOn motor " + String(motor) + " vel=" + String(vel) + " -> PWM " + String(hit));
+  notaOn(motor, vel);
+  if (LOG_NOTAS) logMessage("NoteOn motor " + String(motor) + " vel=" + String(vel) + " -> PWM " + String(posicionActual[motor]));
 }
 
 // F motor — devuelve el motor a home y cancela el timeout de seguridad
@@ -1169,10 +1229,91 @@ void noteOff(const String& argumento) {
     logMessage("ERROR: F — motor " + String(motor) + " fuera de rango");
     return;
   }
+  notaOff(motor);
+  if (LOG_NOTAS) logMessage("NoteOff motor " + String(motor) + " -> home " + String(homePosicion[motor]));
+}
+
+// Núcleo común de N/F y de las notas programadas: servo + LED del motor
+// (tabla 'L motor led hue sat' que el host envía al conectar).
+void notaOn(uint8_t motor, uint8_t vel) {
+  int home   = homePosicion[motor];
+  int ajuste = map(vel, 1, 100, 1, SERVO_MAX - SERVO_MIN);
+  int hit    = constrain(home + ajuste, SERVO_MIN, SERVO_MAX);
+
+  setServoPWM(motor, hit);
+  posicionActual[motor]  = hit;
+  noteOnActive[motor]    = true;
+  noteOnTimestamp[motor] = millis();
+
+  uint8_t ledIdx = motorToLed[motor];
+  if (ledIdx < NUM_LEDS) {
+    leds[ledIdx] = CHSV(motorHue[motor], motorSat[motor], 220);
+    ledsDirty = true;
+  }
+}
+
+void notaOff(uint8_t motor) {
   setServoPWM(motor, homePosicion[motor]);
   posicionActual[motor] = homePosicion[motor];
   noteOnActive[motor]   = false;
-  logMessage("NoteOff motor " + String(motor) + " -> home " + String(homePosicion[motor]));
+
+  uint8_t ledIdx = motorToLed[motor];
+  if (ledIdx < NUM_LEDS) {
+    leds[ledIdx] = CRGB::Black;
+    ledsDirty = true;
+  }
+}
+
+// n <t> <motor> <vel>  /  f <t> <motor>
+// t en millis() del ESP32. Si ya pasó, suena en la siguiente vuelta de loop().
+void programarNota(const String& argumento, bool on) {
+  long vals[3] = {-1, -1, 40};
+  int idx = 0, start = 0;
+  for (int i = 0; i <= (int)argumento.length() && idx < 3; i++) {
+    if (i == (int)argumento.length() || argumento[i] == ' ') {
+      if (i > start) vals[idx++] = argumento.substring(start, i).toInt();
+      start = i + 1;
+    }
+  }
+  if (idx < 2 || !validarServoNum((int)vals[1])) {
+    logMessage(String("ERROR: ") + (on ? "n" : "f") + " — args [" + argumento + "]");
+    return;
+  }
+  uint32_t t = (uint32_t)vals[0];
+  int32_t adelanto = (int32_t)(t - millis());
+  if (adelanto > NOTA_PROG_MAX_ADELANTO) {
+    logMessage("ERROR: nota programada a " + String(adelanto) + " ms (reloj sin sincronizar?)");
+    return;
+  }
+  for (uint8_t i = 0; i < MAX_NOTAS_PROG; i++) {
+    if (notasProg[i].usada) continue;
+    notasProg[i] = { t, (uint8_t)vals[1], (uint8_t)constrain(vals[2], 1, 100), on, true };
+    numNotasProg++;
+    return;
+  }
+  logMessage("ERROR: cola de notas programadas llena");
+}
+
+void ejecutarNotasProgramadas() {
+  if (numNotasProg == 0) return;
+  uint32_t ahora = millis();
+  // Primero los F y luego los N: si una nota se repite en el mismo ms,
+  // el motor sube y vuelve a bajar en vez de quedarse arriba.
+  for (uint8_t pasada = 0; pasada < 2; pasada++) {
+    bool quiereOn = (pasada == 1);
+    for (uint8_t i = 0; i < MAX_NOTAS_PROG; i++) {
+      NotaProg& np = notasProg[i];
+      if (!np.usada || np.on != quiereOn || (int32_t)(ahora - np.t) < 0) continue;
+      if (np.on) notaOn(np.motor, np.vel); else notaOff(np.motor);
+      np.usada = false;
+      numNotasProg--;
+    }
+  }
+}
+
+void borrarNotasProgramadas() {
+  for (uint8_t i = 0; i < MAX_NOTAS_PROG; i++) notasProg[i].usada = false;
+  numNotasProg = 0;
 }
 
 void debugEstadoServos() {

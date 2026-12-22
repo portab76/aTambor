@@ -6,14 +6,13 @@
 
 import { state } from './state.js';
 import { getUndoRedoStacks, setUndoRedoStacks } from './history.js';
-import { historyPush } from './history.js';
-import { getSelectionState, setSelectionState, scheduleHarmonicAnalysis } from './editor.js';
+import { getSelectionState, setSelectionState } from './editor.js';
 import { play, stop } from './playback.js';
 import { applyZoom, drawPianoRollWithPlayhead, toggleNewGridPanel, closeNewGridPanel, _enableMeasureButtons } from './piano-roll.js';
 import { drawTimelineRuler, _updateAbBtn } from './timeline-ruler.js';
 import { drawChordRow } from './chord-row.js';
 import { _tpSlider } from './transpose.js';
-import { playBtn, stopBtn, instrumentSelect, loadInstrumentBtn } from './dom-refs.js';
+import { playBtn, stopBtn, debugDiv } from './dom-refs.js';
 
 // ── Estado por defecto de un tab vacío ───────────────────────
 function _tabDefaults() {
@@ -37,6 +36,12 @@ function _tabDefaults() {
         selectedChannel:     null,
         instrumentNames:     [],
         currentMidiFileName: '',
+        // Origen en la biblioteca MIDI: [{ fileId, fileName, channel }].
+        // rawEvents solo contiene los eventos de esos canales, no el archivo entero.
+        source: [],
+        compact: false,   // abierto "sin silencios" desde la biblioteca (pistas marcadas)
+        // Texto del panel "ℹ Info" de esta pestaña (origen, PPQN, análisis…)
+        infoHtml: '<strong>Info MIDI:</strong> ningún archivo cargado.',
 
         currentTimeSig: { numerator: 4, denominator: 4, stepsPerMeasure: 16, stepsPerBeat: 4 },
 
@@ -124,6 +129,8 @@ function _tabSaveCurrent() {
 
     const sel = document.getElementById('viewLevelSelect');
     if (sel) t.viewLevel = sel.value;
+
+    if (debugDiv) t.infoHtml = debugDiv.innerHTML;
 }
 
 // ── Restauración del estado desde un slot ────────────────────
@@ -196,16 +203,13 @@ function _tabRestoreFrom(t) {
     // ── Botones de compases ──
     if (hasGrid) _enableMeasureButtons();
 
-    // ── Instrumento select ──
-    instrumentSelect.innerHTML = '<option value="">-- Canal --</option>';
-    t.instrumentNames.forEach((name, i) => {
-        if (!name) return;
-        const opt = document.createElement('option');
-        opt.value       = i;
-        opt.textContent = `${i + 1}: ${name}`;
-        if (i === t.selectedChannel) opt.selected = true;
-        instrumentSelect.appendChild(opt);
-    });
+    // ── Panel "ℹ Info": el de esta pestaña ──
+    if (debugDiv) debugDiv.innerHTML = t.infoHtml || '<strong>Info MIDI:</strong> ningún archivo cargado.';
+
+    // ── Etiqueta de compás de la regla ──
+    const rulerLabel = document.getElementById('rulerTimeSigLabel');
+    if (rulerLabel) rulerLabel.textContent = `${t.currentTimeSig.numerator} / ${t.currentTimeSig.denominator}`;
+
     // ── Piano roll ──
     if (hasGrid) {
         applyZoom(t.stepWidth, t.rowHeight);
@@ -353,7 +357,9 @@ function _tabRender() {
         const label = document.createElement('span');
         label.className   = 'tab-label';
         label.textContent = (t.isDirty ? '● ' : '') + t.name;
-        label.title       = t.name;
+        label.title       = t.name + (t.source?.length
+            ? '\nOrigen: ' + t.source.map(s => `${s.fileName} · canal ${s.channel + 1}`).join(', ')
+            : '');
         label.onclick     = () => tabSwitch(idx);
 
         const closeBtn = document.createElement('span');
@@ -372,12 +378,6 @@ function _tabRender() {
 // ── Helpers para el módulo raíz (midiGrid.js) ────────────────
 // Evitan que el entry point manipule _tabs / _activeTabIdx directamente.
 
-/** Guarda el estado actual en el slot activo. */
-export function tabSaveCurrent() { _tabSaveCurrent(); }
-
-/** Redibuja la barra de tabs. */
-export function tabRender() { _tabRender(); }
-
 /**
  * Crea un nuevo tab pre-cargado, lo activa y restaura su estado.
  * Devuelve el índice del nuevo tab.
@@ -393,102 +393,14 @@ export function tabPushPreloaded(preload = {}) {
     return _activeTabIdx;
 }
 
-/** Índice del primer slot que ocuparía el siguiente tab nuevo. */
-export function tabNextIndex() { return _tabs.length; }
-
-/** Aplica cambios al tab activo (nombre, dirty) y opcionalmente lo guarda. */
-export function tabUpdateActive({ name, isDirty } = {}, save = false) {
-    const t = _tabs[_activeTabIdx];
-    if (!t) return;
-    if (name !== undefined)    t.name    = name;
-    if (isDirty !== undefined) t.isDirty = isDirty;
-    if (save) _tabSaveCurrent();
-}
-
-/** True si existe un tab inmediatamente a la izquierda del activo. */
-export function hasTabToLeft() {
-    return _activeTabIdx > 0;
-}
-
 /**
- * Fusiona en el grid ACTIVO todas las notas del tab inmediatamente a la
- * izquierda, conservando su step de origen (mismo instante temporal → las dos
- * piezas quedan sincronizadas desde el inicio). En colisión note,step conserva
- * la mayor velocity y duración, igual que la importación. Las notas añadidas
- * quedan seleccionadas (como tras Shift+arrastre). Reversible con Ctrl+Z.
- *
- * @returns {{ added: number, merged: number }} notas nuevas y notas fusionadas
+ * Índice del tab abierto con UNA sola pista de la biblioteca (fileId + canal),
+ * o -1. Los tabs combinados (varias pistas) no cuentan. `compact` distingue la
+ * versión sin silencios de la normal (son tabs distintos).
  */
-export function mergeFromLeftTab() {
-    if (_activeTabIdx <= 0) return { added: 0, merged: 0 };
-    const src = _tabs[_activeTabIdx - 1];
-    if (!src || !src.gridData || !src.gridData.cells) return { added: 0, merged: 0 };
-
-    const srcCells = Object.entries(src.gridData.cells);
-    if (srcCells.length === 0) return { added: 0, merged: 0 };
-
-    historyPush();   // snapshot ANTES de fusionar → Ctrl+Z restaura
-
-    const newSel = new Set();
-    let added = 0, merged = 0;
-    let maxStep = state.totalSteps;
-
-    for (const [key, cell] of srcCells) {
-        const stepStr = key.slice(key.indexOf(',') + 1);
-        const step     = parseInt(stepStr, 10);
-        const duration = cell.duration || 1;
-        const velocity = cell.velocity || 0;
-
-        const prev = state.gridData.cells[key];
-        if (prev) {
-            // Colisión: conservar la mayor presencia (misma regla que el import).
-            prev.duration = Math.max(prev.duration, duration);
-            prev.velocity = Math.max(prev.velocity, velocity);
-            merged++;
-        } else {
-            state.gridData.cells[key] = { duration, velocity };
-            added++;
-        }
-        newSel.add(key);
-        if (step + duration > maxStep) maxStep = step + duration;
-    }
-
-    // Si el tab izquierdo era más largo, ampliar el grid para que quepan sus notas.
-    if (maxStep > state.totalSteps) state.totalSteps = maxStep;
-
-    // Filas: asegurar que las notas pegadas tengan su fila en noteRows, si no el
-    // render las omite. Recalcular el rango si alguna nota cae fuera.
-    _ensureRowsForCells(newSel);
-
-    // Dejar las notas añadidas seleccionadas (mismo estado que Shift+arrastre).
-    setSelectionState([...newSel], newSel.size > 0);
-
-    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
-    drawTimelineRuler();
-    scheduleHarmonicAnalysis();
-    tabMarkDirty();
-
-    return { added, merged };
-}
-
-/**
- * Asegura que state.noteRows cubra las notas de las claves dadas; si alguna cae
- * fuera del rango actual, reconstruye noteRows como rango contiguo [min,max].
- */
-function _ensureRowsForCells(keys) {
-    if (state.noteRows.length === 0) return;
-    let lo = state.noteRows[0];
-    let hi = state.noteRows[state.noteRows.length - 1];
-    let changed = false;
-    for (const key of keys) {
-        const note = parseInt(key.slice(0, key.indexOf(',')), 10);
-        if (note < lo) { lo = note; changed = true; }
-        if (note > hi) { hi = note; changed = true; }
-    }
-    if (changed) {
-        state.noteRows = [];
-        for (let n = lo; n <= hi; n++) state.noteRows.push(n);
-    }
+export function tabIndexBySource(fileId, channel, compact = false) {
+    return _tabs.findIndex(t => t.source?.length === 1 && !!t.compact === compact &&
+        t.source[0].fileId === fileId && t.source[0].channel === channel);
 }
 
 document.addEventListener('DOMContentLoaded', () => { _tabRender(); });

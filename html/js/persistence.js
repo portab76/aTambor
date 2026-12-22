@@ -43,6 +43,9 @@ export function buildProjectData() {
         tempoMap:      state.tempoMap,
         tempoPoints:   state.tempoPoints.map(tp => ({ ...tp })),
         sectionMarkers: (state.sectionMarkers || []).map(sm => ({ ...sm })),
+        // Región del bucle [a, b) y si está activo (opcional)
+        loop: (state.loopA >= 0 && state.loopB > state.loopA)
+            ? { a: state.loopA, b: state.loopB, on: !!state.loopAB } : null,
         ppqn:          state.ppqn,
         stepWidth:     state.stepWidth,
         rowHeight:     state.rowHeight
@@ -123,7 +126,8 @@ export function validateProjectData(p) {
  */
 export function _applyProjectData(p) {
     state.gridData                = p.gridData;
-    state.noteRows                = p.noteRows;
+    // Filas de agudo a grave (proyectos antiguos las guardaban de grave a agudo)
+    state.noteRows                = [...p.noteRows].sort((a, b) => b - a);
     state.totalSteps              = p.totalSteps;
     state.ticksPerStep            = p.ticksPerStep;
     state.selectedChannel         = p.selectedChannel;
@@ -141,6 +145,13 @@ export function _applyProjectData(p) {
         state.tempoPoints = [{ step: 0, bpm: state.tempoMap?.[0]?.bpm || 120 }];
     }
     state.sectionMarkers = (p.sectionMarkers || []).map(sm => ({ ...sm }));
+
+    // ── Bucle (los proyectos antiguos no lo traen: sin bucle) ──
+    const lp = p.loop;
+    const validLoop = lp && Number.isFinite(lp.a) && Number.isFinite(lp.b) && lp.b > lp.a;
+    state.loopA  = validLoop ? lp.a : -1;
+    state.loopB  = validLoop ? lp.b : -1;
+    state.loopAB = validLoop ? !!lp.on : false;
 
     // ── Re-analizar si el JSON no tiene segmentos guardados ──
     if (state.currentHarmonicSegments.length === 0) {

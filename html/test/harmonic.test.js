@@ -57,16 +57,15 @@ const KK_MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.
  * mode). Modela una pieza "idealmente tonal": detectKey debe identificar esa
  * tonalidad con correlación ≈ 1.
  *
- * detectKey correlaciona el perfil contra `KK.rotado(t)`, donde
- * `KK.rotado(t)[k] = KK[(t + k) % 12]`. Para que la correlación sea máxima en
- * `t = tonicClass`, asignamos a la clase `k` el peso `KK[(tonicClass + k) % 12]`.
+ * La clase `k` está a `(k - tonicClass)` semitonos de la tónica, así que recibe
+ * el peso `KK[(k - tonicClass + 12) % 12]`: la tónica se lleva `KK[0]`, el mayor.
  */
 function eventsForKey(tonicClass, mode) {
     const base = (mode === 'minor') ? KK_MINOR : KK_MAJOR;
     const events = [];
     let tick = 0;
     for (let k = 0; k < 12; k++) {
-        const dur  = Math.round(base[(tonicClass + k) % 12] * 40);   // ticks ∝ peso rotado
+        const dur  = Math.round(base[(k - tonicClass + 12) % 12] * 40);   // ticks ∝ peso rotado
         const note = 60 + k;                                         // clase k en octava 4
         events.push({ tick,            type: 'noteOn',  channel: 0, note, velocity: 100 });
         events.push({ tick: tick + dur, type: 'noteOff', channel: 0, note, velocity: 0 });
@@ -164,6 +163,37 @@ export function runTests() {
         assert(phrases.length > 0, 'sin frases');
         assert(phrases.some(p => p.cadenceType === 'plagal'),
                `no se detectó cadencia plagal (tipos: ${phrases.map(p => p.cadenceType).join(', ')})`);
+    });
+
+    /** Compases seguidos con estos acordes [root, nombre], de `spm` pasos cada uno. */
+    const bars = (list, spm = 16) => list.map(([root, name, quality = 'major'], i) => ({
+        ...fusedBlock(i * spm, root, quality, name), endStep: (i + 1) * spm,
+    }));
+    const keyC = { tonic: 'C', mode: 'major', rootClass: 0 };
+    const C = [0, 'C'], F = [5, 'F'], G = [7, 'G'];
+
+    test('detectPhrases: la frase termina en el acorde de llegada', () => {
+        const phrases = detectPhrases(bars([C, C, G, C, F, F, G, C]), keyC);
+        assertEqual(phrases.map(p => p.chords.join(' ')).join(' / '), 'C C G C / F F G C', 'frases');
+        assert(phrases.every(p => p.cadenceType === 'auténtica'), 'cadencias');
+    });
+
+    test('detectPhrases: un acorde sin fundamental no forma cadencia', () => {
+        const unknown = [null, '?', 'unknown'];
+        const phrases = detectPhrases(bars([C, unknown, unknown, C]), keyC);
+        assertEqual(phrases.length, 1, 'una sola frase');
+        assertEqual(phrases[0].cadenceType, 'final', 'sin cadencia');
+        assertEqual(phrases[0].degrees[1], '?', 'grado desconocido');
+    });
+
+    test('detectPhrases: la rota en menor es V→VI (8 semitonos)', () => {
+        const keyAm = { tonic: 'A', mode: 'minor', rootClass: 9 };
+        const phrases = detectPhrases(bars([[9, 'Am', 'minor'], [9, 'Am', 'minor'], [4, 'E'], [5, 'F']]), keyAm);
+        assertEqual(phrases[0].cadenceType, 'rota', 'cadencia');
+    });
+
+    test('findChord: sin acorde reconocido no inventa fundamental', () => {
+        assertEqual(findChord([0, 1, 2]).root, null, 'root');
     });
 
     return results;

@@ -4,11 +4,11 @@
 // ============================================================
 
 import { state } from './state.js';
-import { findChord, getChordFunction, detectInversion } from './harmonic.js';
+import { findChord, getChordFunction, detectInversion, romanDegree } from './harmonic.js';
 import { drawPianoRollWithPlayhead, drawPianoRollWithHighlight } from './piano-roll.js';
 import { updateRulerPlayhead, _updateAbBtn, drawTimelineRuler } from './timeline-ruler.js';
 import { play, stop } from './playback.js';
-import { MOTOR_MAP } from './motor-map.js';
+import { MOTOR_MAP, motorForNote, mmTestHit } from './motor-map.js';
 import { sendCommand } from './ws-connector.js';
 
 // Segmentos por lote: equilibrio entre gap de reset y acumulación de drift I2C
@@ -16,6 +16,21 @@ export const BATCH_SIZE = 5;
 
 
 const _NOTE_NAMES_CR = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+
+/**
+ * Tonalidad en el formato que espera getChordFunction ({ tonic, mode, rootClass })
+ * a partir de un texto ("Am", "F#") o de un objeto cuyo rootClass puede no ser
+ * fiable: la tónica real se recalcula siempre desde su nombre.
+ */
+function _keyObj(k) {
+    if (!k) return null;
+    const tonic = typeof k === 'string' ? k.replace(/m$/, '') : k.tonic;
+    const mode  = typeof k === 'string' ? (k.endsWith('m') ? 'minor' : 'major') : k.mode;
+    let rootClass = _NOTE_NAMES_CR.indexOf(tonic);
+    if (rootClass < 0 && typeof Tonal !== 'undefined') rootClass = Tonal.Note.chroma(tonic) ?? -1;
+    if (!(rootClass >= 0)) return null;
+    return { tonic, mode, rootClass };
+}
 
 // Bloque de la chord-row actualmente resaltado
 let _activeChordBlock = null;
@@ -25,9 +40,6 @@ let _chordPanelIndex = -1;
 
 // Ancho mínimo de cada columna del panel (px) — adaptativo al ancho disponible
 const _CHORD_COL_MIN_W = 200;
-
-// Key handler activo para atajo Enter en el panel
-let _panelKeyHandler = null;
 
 // ─────────────────────────────────────────────
 // Helper: extrae metadatos de un segmento
@@ -48,7 +60,8 @@ function _chordMeta(seg) {
         const nc  = [...new Set(seg.activeNotes.map(n => n % 12))].sort((a, b) => a - b);
         chord     = findChord(nc, seg.activeNotes[0] || null);
         chordName = chord.name;
-        chordFunc = state.currentKey ? getChordFunction(chord, state.currentKey) : '';
+        const k   = _keyObj(state.currentKey);
+        chordFunc = k ? getChordFunction(chord, k) : '';
     }
     return { isPhrase, chordName, chordFunc, chord };
 }
@@ -64,19 +77,9 @@ export function toggleChordPanel() {
     if (btn) btn.classList.toggle('btn-active', isOpen);
     if (isOpen) {
         if (_chordPanelIndex >= 0) _renderChordPanel(_chordPanelIndex);
-        if (!_panelKeyHandler) {
-            _panelKeyHandler = (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); _playAndAdvance(); }
-            };
-            document.addEventListener('keydown', _panelKeyHandler);
-        }
     } else {
         state.autoAdvanceActive = false;
         state.activeHighlight   = null;
-        if (_panelKeyHandler) {
-            document.removeEventListener('keydown', _panelKeyHandler);
-            _panelKeyHandler = null;
-        }
         drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
     }
 }
@@ -219,7 +222,8 @@ function _renderChordPanel(centerIndex) {
         );
 
         // Tonalidad
-        const key    = state.currentKey || null;
+        // (una frase lleva la suya: puede estar en una zona que cambió de tonalidad)
+        const key    = seg.key || state.currentKey || null;
         const keyStr = key
             ? (typeof key === 'object'
                 ? key.tonic + ' ' + (key.mode === 'major' ? 'Mayor' : 'Menor')
@@ -244,7 +248,8 @@ function _renderChordPanel(centerIndex) {
             `<span class="cp-chip">${_NOTE_NAMES_CR[n % 12]}${Math.floor(n / 12) - 1} (${n})</span>`
         ).join('');
 
-        const bgColor = isCurr ? '#141430' : _chordFunctionColor(meta.chordFunc);
+        // Fondo por función armónica vía variables CSS (--c-cpf-*) → sigue el tema claro/oscuro
+        const bgColor = `var(--c-cpf-${isCurr ? 'current' : _chordFunctionKey(meta.chordFunc)})`;
 
         const bodyHtml = meta.isPhrase ? `
             <div class="cp-section">
@@ -326,25 +331,44 @@ function _renderChordPanel(centerIndex) {
     }
 }
 
-/** Reproduce en loop el segmento actualmente centrado en el panel. */
+/** ▶ Tocar: toca el segmento centrado en el panel (una vez o en bucle según "Repetir"). */
 export function _cpanelPlayLoop() {
     const segs = _activeSegments();
     const seg  = segs[_chordPanelIndex];
     if (seg) _playSegmentLoop(seg.startStep, seg.endStep);
 }
 
-/** Navega al acorde anterior sin reproducir. */
+/** « : retrocede un segmento y lo toca. */
 export function _cpanelPrevChord() {
     const segs = _activeSegments();
     const idx  = Math.max(0, _chordPanelIndex - 1);
     _cpanelGoToChord(segs, idx);
+    _cpanelPlayLoop();
 }
 
-/** Navega al acorde siguiente sin reproducir. */
+/** » : avanza un segmento y lo toca. */
 export function _cpanelNextChord() {
     const segs = _activeSegments();
     const idx  = Math.min(segs.length - 1, _chordPanelIndex + 1);
     _cpanelGoToChord(segs, idx);
+    _cpanelPlayLoop();
+}
+
+// ── Casilla "Repetir" del panel (se recuerda entre sesiones) ──
+const _REPEAT_KEY = 'midiGrid_chordRepeat';
+
+function _repeatOn() {
+    return !!document.getElementById('cpanelRepeatChk')?.checked;
+}
+
+/** Restaura la casilla "Repetir" y guarda sus cambios. */
+export function initChordPanelRepeat() {
+    const chk = document.getElementById('cpanelRepeatChk');
+    if (!chk) return;
+    try { chk.checked = localStorage.getItem(_REPEAT_KEY) === '1'; } catch (_) {}
+    chk.addEventListener('change', () => {
+        try { localStorage.setItem(_REPEAT_KEY, chk.checked ? '1' : '0'); } catch (_) {}
+    });
 }
 
 /** Selecciona el acorde en el índice dado: actualiza piano roll, playhead y panel. */
@@ -398,7 +422,7 @@ export function drawChordRow(segments, key) {
     container.innerHTML = '';
 
     if (!segments || segments.length === 0) {
-        container.innerHTML = '<div style="padding:10px;color:#888;">No hay segmentos armónicos</div>';
+        container.innerHTML = '<div style="padding:10px;color:var(--c-text3);">No hay segmentos armónicos</div>';
         return;
     }
 
@@ -432,7 +456,8 @@ export function drawChordRow(segments, key) {
             const noteClasses = [...new Set(seg.activeNotes.map(n => n % 12))].sort((a,b) => a-b);
             chord     = findChord(noteClasses, seg.activeNotes[0] || null);
             chordName = chord.name;
-            chordFunc = key ? getChordFunction(chord, key) : '';
+            const k   = _keyObj(key);
+            chordFunc = k ? getChordFunction(chord, k) : '';
             bgColor   = _chordFunctionColor(chordFunc);
         }
 
@@ -456,10 +481,10 @@ export function drawChordRow(segments, key) {
             `width:${width - 1}px`,
             `height:50px`,
             `background:${bgColor}`,
-            `border:1px solid ${isBreath ? '#4a5a6a' : isPhrase ? '#7a7aaa' : '#555'}`,
+            `border:1px solid var(${isPhrase ? '--c-border3' : '--c-border'})`,
             `text-align:center`,
             `line-height:${useMultiline ? '1' : '50px'}`,
-            `color:white`,
+            `color:var(--c-text)`,
             `font-size:${width < 50 ? '10px' : '13px'}`,
             `overflow:hidden`,
             `cursor:pointer`,
@@ -477,7 +502,7 @@ export function drawChordRow(segments, key) {
         block.dataset.start = seg.startStep;
         block.dataset.end   = seg.endStep;
 
-        block.addEventListener('mouseenter', () => { block.style.filter = 'brightness(1.35)'; });
+        block.addEventListener('mouseenter', () => { block.style.filter = 'var(--c-chord-hover)'; });
         block.addEventListener('mouseleave', () => { block.style.filter = ''; });
         block.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -489,29 +514,36 @@ export function drawChordRow(segments, key) {
 }
 
 function _breathingSegColor(energy) {
-    // Baja energía → azul-gris oscuro (punto de respiración), alta → naranja-marrón cálido
+    // Baja energía → azul-gris oscuro (punto de respiración), alta → naranja-marrón cálido.
+    // En tema claro se aclara con blanco (--c-breath-mix) para que el texto oscuro se lea.
     const r = Math.round(26  + energy * 110);
     const g = Math.round(30  + energy * 40);
     const b = Math.round(80  - energy * 54);
-    return `rgb(${r},${g},${b})`;
+    return `color-mix(in srgb, rgb(${r},${g},${b}) var(--c-breath-mix), #fff)`;
 }
 
+// Colores del tema (--c-cpf-*), los mismos que el panel de acordes
 function _chordFunctionColor(fn) {
-    if (!fn) return "#3a3a4a";
-    if (fn.startsWith("Tónica"))       return "#1a5f7a";
-    if (fn.startsWith("Dominante"))    return "#7a1a1a";
-    if (fn.startsWith("Subdominante")) return "#1a6a3a";
-    return "#4a4a6a";
+    return `var(--c-cpf-${_chordFunctionKey(fn)})`;
+}
+
+// Clave de función para las variables --c-cpf-* del panel de acordes
+function _chordFunctionKey(fn) {
+    if (!fn) return 'none';
+    if (fn.startsWith("Tónica"))       return 'tonic';
+    if (fn.startsWith("Dominante"))    return 'dom';
+    if (fn.startsWith("Subdominante")) return 'sub';
+    return 'other';
 }
 
 function _phraseCadenceColor(cadenceType) {
-    if (!cadenceType)                    return "#2a2a4a";
-    if (cadenceType === 'auténtica')     return "#1a4a2a";  // verde oscuro — cierre fuerte
-    if (cadenceType === 'plagal')        return "#1a3a4a";  // azul oscuro  — cierre suave
-    if (cadenceType === 'semicadencia')  return "#4a3a1a";  // naranja oscuro — pausa
-    if (cadenceType === 'rota')          return "#4a1a3a";  // morado oscuro — sorpresa
-    if (cadenceType === 'final')         return "#2a2a2a";  // gris — fin de pieza
-    return "#2a2a4a";
+    if (!cadenceType)                    return "var(--c-cad-none)";
+    if (cadenceType === 'auténtica')     return "var(--c-cad-aut)";     // verde — cierre fuerte
+    if (cadenceType === 'plagal')        return "var(--c-cad-plagal)";  // azul  — cierre suave
+    if (cadenceType === 'semicadencia')  return "var(--c-cad-semi)";    // naranja — pausa
+    if (cadenceType === 'rota')          return "var(--c-cad-rota)";    // morado — sorpresa
+    if (cadenceType === 'final')         return "var(--c-cad-final)";   // gris — fin de pieza
+    return "var(--c-cad-none)";
 }
 
 // ─────────────────────────────────────────────
@@ -567,14 +599,6 @@ export function onChordBlockClick(segment, segIndex, openPanel = true) {
             if (btn) btn.classList.add('btn-active');
         }
         if (wasOpen || openPanel) _renderChordPanel(segIndex);
-    }
-
-    // Registrar Enter → avanzar acorde (si no está ya activo)
-    if (!_panelKeyHandler) {
-        _panelKeyHandler = (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); _playAndAdvance(); }
-        };
-        document.addEventListener('keydown', _panelKeyHandler);
     }
 }
 
@@ -636,8 +660,9 @@ function _playAndAdvance(startStep, endStep) {
 }
 
 /**
- * Fija el rango A→B al segmento indicado y lanza la reproducción en bucle.
- * En modo "frases" o "respiración": 1 segmento por lote.
+ * Fija el rango A→B al segmento indicado y lo reproduce: en bucle si "Repetir"
+ * está marcada, una vez si no.
+ * Con Auto — en modo "frases" o "respiración": 1 segmento por lote.
  * En otros modos: BATCH_SIZE segmentos de acorde por lote.
  */
 export function _playSegmentLoop(startStep, endStep) {
@@ -677,6 +702,8 @@ export function _playSegmentLoop(startStep, endStep) {
     state.loopA      = startStep;
     state.loopB      = batchEndStep;
     state.pasoActual = startStep;
+    // Sin "Repetir" el segmento suena una vez (Auto gestiona sus propios lotes)
+    state.loopOnce   = !state.autoAdvanceActive && !_repeatOn();
 
     _updateAbBtn();
     drawTimelineRuler();
@@ -758,15 +785,7 @@ function _stepToMusical(step) {
 }
 
 function _romanDegree(chord, key) {
-    if (!chord || chord.root === null || !key) return '?';
-    const degree = (chord.root - key.rootClass + 12) % 12;
-    const DEGREES_MAJOR = { 0:'I', 2:'III', 4:'V', 5:'VI', 7:'VII', 3:'IV', 1:'II' };
-    const DEGREES_MINOR = { 0:'i', 2:'III', 4:'v', 5:'VI', 7:'VII', 3:'iv', 1:'ii°' };
-    const map = key.mode === 'major' ? DEGREES_MAJOR : DEGREES_MINOR;
-    const roman = map[degree] || `(${degree}st)`;
-    // Minúscula si es acorde menor
-    const isMinorQuality = ['minor','minor7','diminished'].includes(chord.quality);
-    return isMinorQuality ? roman.toLowerCase() : roman.toUpperCase();
+    return romanDegree(chord, _keyObj(key));
 }
 
 /**
@@ -787,18 +806,11 @@ function _playNotes(notes, chips) {
     }
 
     // ── Motores ESP32 ──────────────────────────────────────────
-    // Para cada nota buscar si hay un motor asignado en MOTOR_MAP
-    // y enviar un golpe de prueba individual.
+    // Golpe de prueba por nota con el motor que REALMENTE la toca (motorForNote
+    // aplica la transposición, igual que el secuenciador) y los límites de
+    // seguridad del panel Motor (Mute, Vmín/Vmáx) vía mmTestHit.
     if (state.wsConnected) {
-        const hitMs     = 80;
-        const retractMs = 150;
-
-        notes.forEach(note => {
-            const cfg = MOTOR_MAP.find(m => m.note === note);
-            if (!cfg) return;
-            const cmd = `e; m ${cfg.motor}; o ${cfg.homePwm}; t ${hitMs}; v ${cfg.vel}; t ${retractMs}; v 0; p;`;
-            sendCommand(cmd);
-        });
+        notes.forEach(note => mmTestHit(motorForNote(note)));
     }
 
     // ── Animar chips ───────────────────────────────────────────

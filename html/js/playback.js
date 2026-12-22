@@ -9,6 +9,7 @@ import { sendStop, sendCommand } from './ws-connector.js';
 import { MOTOR_MAP, motorForNote } from './motor-map.js';
 import { buildFullSequence, buildRemainingSequence, buildRangeSequence, validateSequenceSize } from './esp32-sequencer.js';
 import { updateRulerPlayhead } from './timeline-ruler.js';
+import { unlockAudio, getMidiAudioContext } from './audio-unlock.js';
 import { _activeSegments, _selectChordAtStep, _updateChordPanelFromPlayback, _startNextBatch, cancelPendingAutoAdvance } from './chord-row.js';
 
 // ── Callbacks de UI ───────────────────────────────────────────────────────────
@@ -137,7 +138,10 @@ function _sendPlayCommand(seq) {
     const stepMs = MS_PER_STEP();
     let seqBody = seq;
     let hasPlayCmd = false;
-    if (seqBody.endsWith('p;\n')) {
+    // Orden final de arranque: p; (una vez) o r; (bucle nativo del firmware)
+    let playCmd = 'p;';
+    if (seqBody.endsWith('p;\n') || seqBody.endsWith('r;\n')) {
+        playCmd    = seqBody.slice(-3, -1);
         seqBody    = seqBody.slice(0, -3);
         hasPlayCmd = true;
     }
@@ -152,15 +156,15 @@ function _sendPlayCommand(seq) {
     if (blocks.length === 1) {
         if (state._serialActive) {
             // Serial: stream byte a byte — p; inline llega al firmware en orden garantizado
-            const body    = hasPlayCmd ? blocks[0] + 'p;\n' : blocks[0];
+            const body    = hasPlayCmd ? blocks[0] + playCmd + '\n' : blocks[0];
             sendCommand(`${header}\n` + body);
         } else {
-            // WebSocket: cada ws.send() es un frame independiente — p; debe ser mensaje separado
+            // WebSocket: cada ws.send() es un frame independiente — p;/r; debe ser mensaje separado
             sendCommand(`${header}\n` + blocks[0]);
             if (hasPlayCmd) {
                 _pendingTimers.push(setTimeout(() => {
-                    console.log('[play] Enviando p; (WS, bloque único)');
-                    sendCommand('p;');
+                    console.log(`[play] Enviando ${playCmd} (WS, bloque único)`);
+                    sendCommand(playCmd);
                 }, 150));
             }
         }
@@ -183,10 +187,36 @@ function _sendPlayCommand(seq) {
 
     if (hasPlayCmd) {
         _pendingTimers.push(setTimeout(() => {
-            console.log('[play] Enviando p; para ejecutar la secuencia');
-            sendCommand('p;');
+            console.log(`[play] Enviando ${playCmd} para ejecutar la secuencia`);
+            sendCommand(playCmd);
         }, lastDelay + 300));
     }
+}
+
+// ── Bucle ────────────────────────────────────────────────────────────────────
+
+/** ¿Hay bucle activo? (interruptor 🔁 encendido y región válida loopA < loopB) */
+function _loopOn() {
+    return !!state.loopAB && state.loopA >= 0 && state.loopB > state.loopA;
+}
+
+/**
+ * Si está sonando, vuelve a arrancar para aplicar un cambio de bucle (región
+ * movida/estirada, interruptor, Ctrl+L): el ESP32 necesita recibir el nuevo
+ * tramo. Hay un breve corte solo en ese momento.
+ * Solo audio (sin ESP32): _scheduleNotes y _tick leen loopA/loopB en vivo, así
+ * que se sigue sonando sin cortar ni volver al inicio, salvo que el cursor quede
+ * fuera de la región activa (entonces se salta a su inicio).
+ */
+export function restartPlaybackForLoop() {
+    if (!state.reproduciendo) return;
+    const esp32 = state.wsConnected || state._serialActive;
+    if (!esp32 && (!_loopOn() || (state.pasoActual >= state.loopA && state.pasoActual < state.loopB))) return;
+    // Bucle apagado → seguir desde donde iba; encendido → play() arranca en la región
+    const pos = state.pasoActual;
+    stop();
+    state.pasoActual = pos;
+    play();
 }
 
 // ── play() ───────────────────────────────────────────────────────────────────
@@ -196,6 +226,9 @@ function _sendPlayCommand(seq) {
  * G1: envía la secuencia completa al ESP32 y arranca el audio 20ms después.
  */
 export function play() {
+    // Dentro del gesto del usuario (clic en ▶ / tecla): en iOS el audio solo se
+    // puede reactivar aquí, no más tarde (p. ej. tras el ACK del ESP32)
+    unlockAudio();
     if (!state.gridData || Object.keys(state.gridData.cells).length === 0) {
         _emitStatus("No hay notas en el grid.");
         return;
@@ -208,9 +241,12 @@ export function play() {
         return;
     }
 
-    // Si A-B está activo y A está marcado, arrancar desde loopA
-    const abActive = state.loopAB && state.loopA >= 0 && state.loopB > state.loopA;
-    if (state.loopAB && state.loopA >= 0) state.pasoActual = state.loopA;
+    // Bucle activo (región + interruptor 🔁): arrancar desde el inicio de la región.
+    // Repite hasta Stop, salvo el avance por lotes de acordes (Auto), que toca
+    // cada tramo una vez y pasa al siguiente, y "tocar una vez" (loopOnce).
+    const abActive = _loopOn();
+    if (abActive) state.pasoActual = state.loopA;
+    const repeat = abActive && !state.autoAdvanceActive && !state.loopOnce;
 
     // ── G1: enviar secuencia completa al ESP32 (WiFi o Serial) ─────────────────
     const isConnected = state.wsConnected || state._serialActive;
@@ -218,12 +254,12 @@ export function play() {
 
     if (isConnected) {
         const seq = abActive
-            ? buildRangeSequence(MOTOR_MAP, state.loopA, state.loopB)
+            ? buildRangeSequence(MOTOR_MAP, state.loopA, state.loopB, { loop: repeat })
             : state.pasoActual > 0
                 ? buildRemainingSequence(MOTOR_MAP, state.pasoActual)
                 : buildFullSequence(MOTOR_MAP);
 
-        console.log(`[seq] ${abActive ? `A-B [${state.loopA},${state.loopB})` : state.pasoActual > 0 ? `desde paso ${state.pasoActual}` : 'full'} · ${seq?.length ?? 0}B`);
+        console.log(`[seq] ${abActive ? `${repeat ? 'bucle' : 'tramo'} [${state.loopA},${state.loopB})` : state.pasoActual > 0 ? `desde paso ${state.pasoActual}` : 'full'} · ${seq?.length ?? 0}B`);
 
         if (!seq) {
             // Sin secuencia para el ESP32 → arrancar el audio sin esperar ACK.
@@ -278,12 +314,16 @@ function _cancelEsp32AckWait() {
     if (_esp32AckTimer) { clearTimeout(_esp32AckTimer); _esp32AckTimer = null; }
 }
 
-/** Obtiene (o reutiliza) el AudioContext. Intenta reutilizar el de MIDI.js. */
+/**
+ * AudioContext para agendar: el MISMO que usa MIDI.js para sonar (MIDI.getContext()),
+ * para que el resume() de _startPlaybackLoop reactive el que suena (en iOS es
+ * imprescindible). Solo si MIDI.js aún no tiene contexto se usa uno propio.
+ */
 function _getAudioCtx() {
+    const midiCtx = getMidiAudioContext();
+    if (midiCtx) return (_audioCtx = midiCtx);
     if (_audioCtx && _audioCtx.state !== 'closed') return _audioCtx;
-    // MIDI.js expone su contexto en MIDI.Player.ctx o MIDI.audioContext
-    const midiCtx = MIDI.Player?.ctx || MIDI.audioContext || null;
-    _audioCtx = midiCtx || new (window.AudioContext || window.webkitAudioContext)();
+    _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     return _audioCtx;
 }
 
@@ -295,17 +335,18 @@ function _getAudioCtx() {
 function _scheduleNotes() {
     if (!state.reproduciendo) return;
     const ctx    = _getAudioCtx();
-    const abActive = state.loopAB && state.loopA >= 0 && state.loopB > state.loopA;
+    const abActive = _loopOn();
     const loopEnd  = abActive ? state.loopB : state.totalSteps;
 
     while (_nextNoteTime < ctx.currentTime + _scheduleAhead) {
         if (_scheduleStep >= loopEnd) {
-            if (abActive) {
-                // Wrap al inicio del loop A-B
-                _scheduleStep    = state.loopA;
-                _nextNoteTime   += (_scheduleStep - state.loopA) * (MS_PER_STEP(_scheduleStep) / 1000);
+            if (abActive && !state.autoAdvanceActive && !state.loopOnce) {
+                // Bucle: volver al inicio de la región sin hueco (repite hasta Stop)
+                _scheduleStep = state.loopA;
             } else {
-                break;  // El setInterval de UI detectará el fin y llamará stop()
+                // Fin de la canción o de un tramo del avance por lotes: no programar
+                // nada más (antes se volvía al inicio y la primera nota sonaba de más)
+                break;  // El setInterval de UI detectará el fin
             }
         }
 
@@ -386,10 +427,17 @@ export function pause() {
  * Detiene la reproducción y vuelve al inicio.
  * G2: limpia el interval de audio y envía STOP al ESP32.
  */
+/** Play si está parado; Stop si suena o espera el ACK del ESP32 (tecla Enter). */
+export function togglePlay() {
+    if (state.reproduciendo || _waitingEsp32Ack) stop();
+    else play();
+}
+
 export function stop() {
     _cancelEsp32AckWait();
     state.reproduciendo     = false;
     state.autoAdvanceActive = false;
+    state.loopOnce          = false;
     clearInterval(_playInterval);
     _playInterval = null;
     clearInterval(_schedulerTimer);
@@ -479,17 +527,23 @@ export function refreshPlaybackTempo() {
 }
 
 function _tick() {
-    // ── A-B loop tiene prioridad sobre loop normal ────────────
-    const abActive = state.loopAB && state.loopA >= 0 && state.loopB > state.loopA;
+    // ── Bucle (región + interruptor) tiene prioridad sobre el final normal ──
+    const abActive = _loopOn();
 
-    // ── Fin de segmento ───────────────────────────────────────
+    // ── Fin de la región ──────────────────────────────────────
     if (abActive && state.pasoActual >= state.loopB) {
         if (state.autoAdvanceActive) {
             _startNextBatch();
             return;
         }
-        stop();
-        return;
+        if (state.loopOnce) {
+            // Tocar una vez: la región terminó → parar
+            stop();
+            return;
+        }
+        // Bucle: el cursor vuelve al inicio de la región (el audio ya lo hizo
+        // en _scheduleNotes y el ESP32 repite solo con r;)
+        state.pasoActual = state.loopA;
     } else if (state.pasoActual >= state.totalSteps) {
         stop();
         return;

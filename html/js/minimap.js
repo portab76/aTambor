@@ -5,6 +5,7 @@
 // ============================================================
 
 import { state } from './state.js';
+import { _OCT_RGB } from './piano-roll.js';
 
 const MINIMAP_H = 28;
 
@@ -38,10 +39,10 @@ export function drawMinimap() {
     const scale = W / state.totalSteps;   // px por paso en el minimap
 
     // ── Notas ──────────────────────────────────────────────
-    const OCTAVE_COLORS = ['#cc5555','#cc8844','#aaaa44','#44aa66','#4488cc','#6655bb','#aa44aa'];
+    // Mismo color de octava que en el grid (_drawNotes), con brillo por velocity
     if (state.noteRows.length > 0 && Object.keys(state.gridData.cells).length > 0) {
-        const noteMin   = state.noteRows[0];
-        const noteMax   = state.noteRows[state.noteRows.length - 1];
+        const noteMin   = Math.min(...state.noteRows);   // sin depender del orden de las filas
+        const noteMax   = Math.max(...state.noteRows);
         const noteRange = Math.max(noteMax - noteMin, 1);
         const noteArea  = MINIMAP_H - 6;
 
@@ -49,14 +50,17 @@ export function drawMinimap() {
             const [noteStr, stepStr] = key.split(',');
             const note     = parseInt(noteStr);
             const step     = parseInt(stepStr);
-            const duration = state.gridData.cells[key].duration;
+            const { duration, velocity } = state.gridData.cells[key];
 
             const nx = step * scale;
             const nw = Math.max(1, duration * scale);
             const ny = 3 + noteArea - Math.round(((note - noteMin) / noteRange) * noteArea);
 
-            mc.fillStyle = OCTAVE_COLORS[Math.floor(note / 12) % OCTAVE_COLORS.length];
-            mc.fillRect(nx, ny, nw, 2);
+            const [or, og, ob] = _OCT_RGB[Math.max(1, Math.min(6, Math.floor(note / 12) - 1))];
+            // Brillo más alto que en el grid (0.65–1.0): las líneas son finas y deben distinguirse
+            const bright = 0.65 + (velocity / 127) * 0.35;
+            mc.fillStyle = `rgb(${Math.round(or * bright)},${Math.round(og * bright)},${Math.round(ob * bright)})`;
+            mc.fillRect(nx, ny - 1, nw, 3);
         }
     }
 

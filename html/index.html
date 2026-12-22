@@ -1,640 +1,1928 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PianoRoll — Secuenciador MIDI · Robot pianista · Análisis armónico</title>
-  <meta name="description" content="PianoRoll controla un robot pianista de servos impreso en 3D desde el navegador. Secuenciador MIDI web con análisis armónico en tiempo real y control ESP32. Sin instalación.">
-  <meta property="og:title" content="PianoRoll — Robot pianista controlado por MIDI">
-  <meta property="og:description" content="Servos impresos en 3D, LEDs sincronizados, análisis armónico. Controlado desde el navegador via ESP32.">
-  <meta property="og:image" content="img/vista_leds_frontal.jpg">
-  <meta property="og:url" content="https://elper.es">
-  <meta name="theme-color" content="#0d0d1c">
-  <!-- Google Analytics -->
-  <script src="https://www.googletagmanager.com/gtag/js?id=G-2NG3L0067G" async></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-    gtag('config', 'G-2NG3L0067G');
-  </script>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg:      #0d0d1c;
-      --bg2:     #13132a;
-      --bg3:     #1e1e2f;
-      --panel:   #22223a;
-      --border:  #3a3a5a;
-      --accent:  #6688cc;
-      --accent2: #88aaee;
-      --cyan:    #00bcd4;
-      --green:   #55cc88;
-      --gold:    #ccaa44;
-      --text:    #eeeeee;
-      --text2:   #aaaacc;
-      --text3:   #6666aa;
-      --r:       10px;
-    }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-      background: var(--bg); color: var(--text);
-      line-height: 1.6; overflow-x: hidden;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MIDI Sequencer Grid</title>
+    <!-- Estadísticas de visitas (GoatCounter). No cuenta localhost ni file:// -->
+    <script data-goatcounter="https://portab.goatcounter.com/count"
+            async src="//gc.zgo.at/count.js"></script>
+    <!-- PWA -->
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#0d0d1c">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+    <link rel="apple-touch-icon" href="./icons/icon-192.png">
+    <style>
+        /* ── Variables de tema ── */
+        :root, [data-theme="dark"] {
+            --c-bg:         #1e1e2f;
+            --c-toolbar:    #16162a;
+            --c-panel:      #22223a;
+            --c-control:    #2e2e42;
+            --c-control-h:  #3a3a58;
+            --c-deep:       #13132a;
+            --c-canvas:     #252530;
+            --c-ruler:      #0d0d1c;
+            --c-border:     #3a3a5a;
+            --c-border2:    #2a2a4a;
+            --c-border3:    #4a4a6a;
+            --c-text:       #eeeeee;
+            --c-text2:      #dddddd;
+            --c-text3:      #9999bb;
+            --c-label:      #7070aa;
+            --c-group:      #555580;
+            --c-accent:     #6688cc;
+            --c-accent-bg:  #2a3a5a;
+            --c-tab-bar:    #0a0a18;
+            --c-tab:        #13132a;
+            --c-tab-active: #1a1a30;
+            --c-tab-border: #4a4a7a;
+            --c-tab-text:   #666666;
+            --c-ruler-text: #5555aa;
+            --c-input:      #0e0e1e;
+            --c-motor-num:  #ffcc44;
+            --c-ok-bg:      #1a5f3a;
+            --c-ok-border:  #2a8a5a;
+            --c-ok-text:    #aaffcc;
+            --c-oct1: #ff6666; --c-oct2: #ff9944; --c-oct3: #dddd44;
+            --c-oct4: #44dd44; --c-oct5: #4488ff; --c-oct6: #bb66ff;
+            /* Panel de acordes */
+            --c-cp-bg:      #12122a;
+            --c-cp-spacer:  #0e0e1e;
+            --c-cp-labels:  #0a0a1a;
+            --c-cp-colsep:  #1e1e32;
+            --c-cp-section: rgba(0,0,0,.25);
+            --c-cp-lbl:     #5555aa;
+            --c-cp-val:     #ddeeff;
+            --c-cp-dim:     #3a3a5a;
+            --c-cp-chip-bg: #333355;
+            --c-cp-chip-bd: #5555aa;
+            --c-cp-chip-tx: #aaddff;
+            --c-cpf-current: #141430;
+            --c-cpf-tonic:   #1a5f7a;
+            --c-cpf-dom:     #7a1a1a;
+            --c-cpf-sub:     #1a6a3a;
+            --c-cpf-other:   #4a4a6a;
+            --c-cpf-none:    #3a3a4a;
+            /* Fila de acordes: cadencias (vista frases), respiración y hover */
+            --c-cad-none:    #2a2a4a;
+            --c-cad-aut:     #1a4a2a;
+            --c-cad-plagal:  #1a3a4a;
+            --c-cad-semi:    #4a3a1a;
+            --c-cad-rota:    #4a1a3a;
+            --c-cad-final:   #2a2a2a;
+            --c-breath-mix:  100%;   /* % del color de energía (el resto, blanco) */
+            --c-chord-hover: brightness(1.35);
+        }
+        [data-theme="light"] {
+            --c-bg:         #f0f2f8;
+            --c-toolbar:    #e2e4f0;
+            --c-panel:      #eaecf8;
+            --c-control:    #e0e2f0;
+            --c-control-h:  #d0d4ea;
+            --c-deep:       #d8dae8;
+            --c-canvas:     #f8f9ff;
+            --c-ruler:      #dde0ee;
+            --c-border:     #b0b4cc;
+            --c-border2:    #c0c4d8;
+            --c-border3:    #9090b8;
+            --c-text:       #1a1a2e;
+            --c-text2:      #2a2a40;
+            --c-text3:      #5566aa;
+            --c-label:      #4455aa;
+            --c-group:      #6677aa;
+            --c-accent:     #3355bb;
+            --c-accent-bg:  #d0d8f0;
+            --c-tab-bar:    #d4d8ea;
+            --c-tab:        #dde0ee;
+            --c-tab-active: #f0f2ff;
+            --c-tab-border: #7788cc;
+            --c-tab-text:   #7788aa;
+            --c-ruler-text: #5566aa;
+            --c-input:      #ffffff;
+            --c-motor-num:  #a06000;
+            --c-ok-bg:      #d4f0e0;
+            --c-ok-border:  #5aaa7a;
+            --c-ok-text:    #1a6a3a;
+            --c-oct1: #a02020; --c-oct2: #a05a10; --c-oct3: #807410;
+            --c-oct4: #206020; --c-oct5: #204090; --c-oct6: #5a2090;
+            --c-cp-bg:      #e6e8f4;
+            --c-cp-spacer:  #dde0ee;
+            --c-cp-labels:  #e0e2f0;
+            --c-cp-colsep:  #c8cce0;
+            --c-cp-section: rgba(255,255,255,.55);
+            --c-cp-lbl:     #4455aa;
+            --c-cp-val:     #1a1a2e;
+            --c-cp-dim:     #9098b8;
+            --c-cp-chip-bg: #ffffff;
+            --c-cp-chip-bd: #8890cc;
+            --c-cp-chip-tx: #2a3a8a;
+            --c-cpf-current: #ffffff;
+            --c-cpf-tonic:   #d4ecf4;
+            --c-cpf-dom:     #f6dada;
+            --c-cpf-sub:     #d6f0de;
+            --c-cpf-other:   #e2e2f0;
+            --c-cpf-none:    #e8e8f0;
+            --c-cad-none:    #e2e2f0;
+            --c-cad-aut:     #d6f0de;
+            --c-cad-plagal:  #d4e6f4;
+            --c-cad-semi:    #f4e6cc;
+            --c-cad-rota:    #f0d8ea;
+            --c-cad-final:   #e0e0e0;
+            --c-breath-mix:  30%;
+            --c-chord-hover: brightness(0.92);
+        }
 
-    /* ── NAV ── */
-    nav {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 200;
-      background: rgba(13,13,28,0.93); backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 2rem; height: 56px;
-    }
-    .nav-logo { font-size: 1.2rem; font-weight: 800; letter-spacing: .04em; color: var(--accent2); text-decoration: none; }
-    .nav-logo span { color: var(--text3); font-weight: 400; }
-    .nav-links { display: flex; gap: 1.5rem; list-style: none; }
-    .nav-links a { color: var(--text2); text-decoration: none; font-size: .9rem; transition: color .2s; }
-    .nav-links a:hover { color: var(--text); }
-    .nav-cta {
-      background: var(--accent); color: #fff; border: none;
-      padding: .45rem 1.1rem; border-radius: 6px; font-size: .9rem;
-      cursor: pointer; text-decoration: none; font-weight: 700; transition: background .2s;
-    }
-    .nav-cta:hover { background: var(--accent2); }
-    .lang-toggle { display: flex; gap: .3rem; }
-    .lang-btn {
-      background: none; border: 1px solid var(--border); color: var(--text3);
-      padding: .2rem .55rem; border-radius: 4px; cursor: pointer; font-size: .75rem; transition: all .15s;
-    }
-    .lang-btn.active { border-color: var(--accent); color: var(--accent); }
-    @media (max-width: 640px) { .nav-links { display: none; } nav { padding: 0 1rem; } }
+        * { box-sizing: border-box; }
 
-    /* ── i18n ── */
-    [data-en] { display: none; }
-    body.en [data-es] { display: none; }
-    body.en [data-en] { display: revert; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            background: var(--c-bg);
+            color: var(--c-text);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;   /* móvil: altura visible real (100vh incluye la zona bajo las barras del navegador) */
+            overflow: hidden;
+        }
 
-    /* ── HERO — imagen de LEDs a pantalla completa ── */
-    .hero {
-      min-height: 100vh; position: relative;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 7rem 2rem 5rem; overflow: hidden;
-    }
-    .hero-bg {
-      position: absolute; inset: 0; z-index: 0;
-      background: linear-gradient(to bottom, rgba(13,13,28,.62) 0%, rgba(13,13,28,.92) 100%);
-    }
-    .hero > * { position: relative; z-index: 1; }
-    .hero-eyebrow {
-      font-size: .75rem; letter-spacing: .2em; text-transform: uppercase;
-      color: #f0c060; margin-bottom: 1.2rem;
-      text-shadow: 0 0 20px rgba(240,192,96,.5);
-    }
-    .hero h1 {
-      font-size: clamp(2.4rem, 6vw, 4.4rem); font-weight: 900; line-height: 1.08; max-width: 860px;
-      background: linear-gradient(135deg, #ffffff 40%, #f0c060 100%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
-    }
-    .hero-sub {
-      margin-top: 1.4rem; font-size: 1.1rem; color: #ffffff;
-      max-width: 600px; line-height: 1.75;
-      text-shadow: 0 1px 8px rgba(0,0,0,.9), 0 0 30px rgba(0,0,0,.7);
-    }
-    .hero-badges { display: flex; flex-wrap: wrap; gap: .55rem; justify-content: center; margin-top: 2rem; }
-    .badge {
-      background: #f5f0e8; border: 1px solid #d8d0c0;
-      border-radius: 20px; padding: .28rem .8rem;
-      font-size: .75rem; color: #2a2a1a; font-family: monospace;
-      backdrop-filter: blur(4px);
-    }
-    .hero-actions { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; margin-top: 2.5rem; }
-    .btn-primary {
-      background: var(--accent); color: #fff; border: none;
-      padding: .85rem 2.2rem; border-radius: 8px; font-size: 1rem;
-      font-weight: 700; cursor: pointer; text-decoration: none;
-      transition: background .2s, transform .15s; display: inline-block;
-    }
-    .btn-primary:hover { background: var(--accent2); transform: translateY(-2px); }
-    .btn-secondary {
-      background: rgba(255,255,255,.07); color: var(--text2);
-      border: 1px solid rgba(255,255,255,.2); backdrop-filter: blur(4px);
-      padding: .85rem 2.2rem; border-radius: 8px; font-size: 1rem;
-      cursor: pointer; text-decoration: none; transition: all .2s; display: inline-block;
-    }
-    .btn-secondary:hover { border-color: var(--accent); color: var(--text); background: rgba(102,136,204,.1); }
+        /* ── Barra de herramientas superior ── */
+        .toolbar {
+            background: var(--c-toolbar);
+            border-bottom: 1px solid var(--c-border);
+            padding: 4px 10px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: wrap;
+            flex-shrink: 0;
+        }
 
-    /* ── SECCIONES GENÉRICAS ── */
-    section { padding: 5rem 2rem; }
-    .section-inner { max-width: 1100px; margin: 0 auto; }
-    .section-label {
-      font-size: .72rem; letter-spacing: .2em; text-transform: uppercase;
-      color: var(--accent); margin-bottom: .8rem;
-    }
-    .section-title {
-      font-size: clamp(1.8rem, 3.5vw, 2.6rem); font-weight: 800; line-height: 1.2; max-width: 720px;
-    }
-    .section-desc { margin-top: 1rem; color: var(--text2); max-width: 640px; font-size: 1rem; }
-    .divider { border: none; border-top: 1px solid var(--border); margin: 0; }
+        .toolbar-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--c-label);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
 
-    /* ── GALERÍA HERO ROBOT — 3 columnas ── */
-    .robot-gallery {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      grid-template-rows: auto auto;
-      gap: 6px; margin-top: 3rem;
-      border-radius: var(--r); overflow: hidden;
-      border: 1px solid var(--border);
-      box-shadow: 0 20px 60px rgba(0,0,0,.5);
-    }
-    .rg-main { grid-column: 1 / 3; grid-row: 1 / 3; }
-    .rg-main img, .rg-side img {
-      width: 100%; height: 100%; object-fit: cover; display: block;
-    }
-    .rg-main { height: 460px; }
-    .rg-side  { height: 227px; overflow: hidden; }
-    @media (max-width: 700px) {
-      .robot-gallery { grid-template-columns: 1fr; grid-template-rows: auto; }
-      .rg-main { grid-column: 1; grid-row: auto; height: 260px; }
-      .rg-side  { height: 180px; }
-    }
+        .toolbar-sep {
+            width: 1px;
+            height: 20px;
+            background: var(--c-border);
+            margin: 0 2px;
+            flex-shrink: 0;
+        }
 
-    /* ── TRES PILARES ── */
-    .pillars {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 1.5rem; margin-top: 3rem;
-    }
-    .pillar {
-      background: var(--bg2); border: 1px solid var(--border);
-      border-radius: var(--r); padding: 2rem;
-      display: flex; flex-direction: column; gap: .8rem;
-    }
-    .pillar-icon {
-      width: 48px; height: 48px; border-radius: 12px;
-      display: flex; align-items: center; justify-content: center; font-size: 1.6rem;
-    }
-    .pillar-icon.blue  { background: rgba(102,136,204,.18); }
-    .pillar-icon.cyan  { background: rgba(0,188,212,.15); }
-    .pillar-icon.gold  { background: rgba(204,170,68,.18); }
-    .pillar h3 { font-size: 1.15rem; font-weight: 700; }
-    .pillar p  { color: var(--text2); font-size: .95rem; line-height: 1.65; }
+        /* Etiqueta de grupo */
+        .tb-group-label {
+            font-size: 9px;
+            color: var(--c-group);
+            white-space: nowrap;
+            text-transform: uppercase;
+            letter-spacing: .4px;
+            flex-shrink: 0;
+        }
 
-    /* ── FEATURE CARDS ── */
-    .features-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1rem; margin-top: 2.5rem;
-    }
-    .feat-card {
-      background: var(--bg2); border: 1px solid var(--border);
-      border-radius: var(--r); padding: 1.4rem;
-    }
-    .feat-card h4 { font-size: .92rem; font-weight: 700; margin-bottom: .4rem; display: flex; align-items: center; gap: .5rem; }
-    .feat-card p  { font-size: .83rem; color: var(--text2); line-height: 1.6; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .dot-blue  { background: var(--accent); }
-    .dot-cyan  { background: var(--cyan); }
-    .dot-gold  { background: var(--gold); }
-    .dot-green { background: var(--green); }
-    .dot-red   { background: #cc6666; }
+        /* ── Controles generales ── */
+        button, select {
+            background: var(--c-control);
+            color: var(--c-text2);
+            border: 1px solid var(--c-border3);
+            padding: 5px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+        }
 
-    /* ── HARDWARE LAYOUT ── */
-    .hw-section { background: var(--bg2); }
-    .hw-layout {
-      display: grid; grid-template-columns: 1fr 1fr;
-      gap: 3.5rem; align-items: start; margin-top: 3rem;
-    }
-    @media (max-width: 740px) { .hw-layout { grid-template-columns: 1fr; gap: 2rem; } }
-    .hw-photo {
-      border-radius: var(--r); overflow: hidden;
-      border: 1px solid var(--border);
-    }
-    .hw-photo img { width: 100%; display: block; }
-    .hw-list { list-style: none; display: flex; flex-direction: column; gap: .9rem; margin-top: 1.5rem; }
-    .hw-list li { display: flex; align-items: flex-start; gap: .9rem; font-size: .95rem; color: var(--text2); }
-    .hw-list li::before { content: '→'; color: var(--accent); flex-shrink: 0; margin-top: .05em; }
-    .hw-list li strong { color: var(--text); }
-    .chip-row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.5rem; }
-    .chip {
-      background: var(--panel); border: 1px solid var(--border);
-      border-radius: 6px; padding: .25rem .7rem;
-      font-size: .78rem; font-family: monospace; color: var(--text2);
-    }
+        /* Botones de la toolbar: ancho automático (y los del menú 🎹, que vive
+           fuera de la barra para que Safari iOS no lo recorte) */
+        .toolbar button, #appMenu button {
+            height: 26px;
+            width: auto;
+            min-width: 0;
+            font-size: 11px;
+            padding: 0 8px;
+            text-align: center;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
 
-    /* ── GALERÍA DE VISTAS ── */
-    .gallery-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-      gap: 8px; margin-top: 3rem;
-    }
-    .gallery-item {
-      border-radius: 8px; overflow: hidden;
-      border: 1px solid var(--border); position: relative; cursor: zoom-in;
-    }
-    .gallery-item img {
-      width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block;
-      transition: transform .4s ease, filter .3s;
-    }
-    .gallery-item:hover img { transform: scale(1.04); filter: brightness(1.1); }
-    .gallery-caption {
-      position: absolute; bottom: 0; left: 0; right: 0;
-      background: linear-gradient(to top, rgba(13,13,28,.9) 0%, transparent 100%);
-      padding: 1.5rem .8rem .6rem;
-      font-size: .75rem; color: var(--text2); letter-spacing: .03em;
-    }
+        /* Botón estrecho: solo símbolo (±, zoom) */
+        .toolbar .btn-narrow, #appMenu .btn-narrow {
+            width: 22px;
+            padding: 0;
+            font-size: 14px;
+            font-weight: bold;
+        }
 
-    /* ── SECCIÓN LEDs — pantalla completa con overlay ── */
-    .leds-section {
-      position: relative; overflow: hidden;
-      min-height: 520px;
-      display: flex; align-items: center;
-    }
-    .leds-bg {
-      position: absolute; inset: 0; z-index: 0;
-      background: url('img/vista_leds_interior.jpg') center/cover no-repeat;
-      filter: brightness(.35) saturate(1.6);
-    }
-    .leds-bg::after {
-      content: ''; position: absolute; inset: 0;
-      background: linear-gradient(135deg, rgba(13,13,28,.7) 40%, rgba(0,50,80,.4) 100%);
-    }
-    .leds-content {
-      position: relative; z-index: 1;
-      max-width: 600px; padding: 4rem 2rem; margin: 0 auto; text-align: center;
-    }
-    .leds-content .section-label { color: var(--cyan); }
-    .leds-content .section-title { color: #fff; max-width: 100%; }
-    .leds-content .section-desc  { color: rgba(200,215,230,.8); max-width: 100%; }
-    .leds-stats {
-      display: flex; gap: 2.5rem; justify-content: center; flex-wrap: wrap; margin-top: 2.5rem;
-    }
-    .leds-stat { text-align: center; }
-    .leds-stat-num {
-      font-size: 2.6rem; font-weight: 900; line-height: 1;
-      color: var(--cyan); text-shadow: 0 0 30px rgba(0,188,212,.7);
-    }
-    .leds-stat-label { font-size: .75rem; color: rgba(180,200,220,.7); margin-top: .3rem; letter-spacing: .08em; text-transform: uppercase; }
+        button:hover:not(:disabled) { background: var(--c-control-h); }
+        button:disabled { opacity: 0.4; cursor: default; }
+        button.btn-active {
+            background: var(--c-accent-bg);
+            border-color: var(--c-accent);
+            color: var(--c-text);
+        }
+        button.btn-active:hover { filter: brightness(1.1); }
 
-    /* ── VÍDEO ── */
-    .video-section { background: var(--bg); }
-    .video-wrap {
-      margin-top: 3rem; border-radius: var(--r); overflow: hidden;
-      border: 1px solid var(--border);
-      width: 100%; max-width: 860px;
-      box-shadow: 0 20px 60px rgba(0,0,0,.5);
-    }
-    .video-wrap video {
-      width: 100%; display: block;
-      background: #000;
-    }
+        input[type="file"] {
+            background: var(--c-control);
+            color: var(--c-text2);
+            border: 1px solid var(--c-border3);
+            padding: 3px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            width: 140px;
+            flex-shrink: 0;
+        }
 
-    /* ── FLUJO DE TRABAJO ── */
-    .steps {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 0; margin-top: 3rem;
-      border: 1px solid var(--border); border-radius: var(--r); overflow: hidden;
-    }
-    .step {
-      padding: 2rem 1.6rem; border-right: 1px solid var(--border); background: var(--bg2);
-    }
-    .step:last-child { border-right: none; }
-    .step-num { font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); margin-bottom: .6rem; }
-    .step h4  { font-size: 1rem; font-weight: 700; margin-bottom: .4rem; }
-    .step p   { font-size: .84rem; color: var(--text2); line-height: 1.6; }
-    @media (max-width: 480px) {
-      .steps { grid-template-columns: 1fr; }
-      .step  { border-right: none; border-bottom: 1px solid var(--border); }
-      .step:last-child { border-bottom: none; }
-    }
+        select { max-width: 220px; }
 
-    /* ── SPECS TABLE ── */
-    .specs-table { width: 100%; border-collapse: collapse; margin-top: 2.5rem; font-size: .9rem; }
-    .specs-table th {
-      text-align: left; padding: .6rem 1rem;
-      background: var(--panel); color: var(--text2);
-      font-weight: 600; font-size: .76rem; text-transform: uppercase; letter-spacing: .08em;
-      border-bottom: 1px solid var(--border);
-    }
-    .specs-table td { padding: .65rem 1rem; border-bottom: 1px solid rgba(58,58,90,.35); vertical-align: top; }
-    .specs-table tr:last-child td { border-bottom: none; }
-    .specs-table td:first-child { color: var(--text2); font-weight: 500; white-space: nowrap; }
-    .specs-table td:last-child  { color: var(--text); font-family: monospace; font-size: .84rem; }
+        /* Botones de transporte con iconos más grandes */
+        .btn-transport {
+            padding: 0 8px;
+            font-size: 15px;
+            min-width: 30px;
+        }
 
-    /* ── CTA FINAL ── */
-    .cta-section {
-      background: radial-gradient(ellipse 70% 80% at 50% 50%, rgba(0,188,212,.1) 0%, transparent 70%), var(--bg2);
-      text-align: center;
-    }
-    .cta-section h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); font-weight: 900; max-width: 600px; margin: 0 auto 1rem; }
-    .cta-section p  { color: var(--text2); max-width: 500px; margin: 0 auto 2.5rem; }
+        /* Play / Stop / Bucle: colores claros para que destaquen en la barra
+           (iguales en tema claro y oscuro) */
+        .toolbar #playBtn   { background:#c8f2d4; border-color:#3aa864; color:#1a6a3a; }
+        .toolbar #stopBtn   { background:#f8d0d0; border-color:#d05050; color:#9a1a1a; }
+        .toolbar #abLoopBtn { background:#d4e4fb; border-color:#4a7fd0; color:#1a3f8a; font-weight:600; }
+        .toolbar #abLoopBtn.btn-active { background:#4a7fd0; border-color:#2a5fb0; color:#fff; }
+        .toolbar #playBtn:hover:not(:disabled),
+        .toolbar #stopBtn:hover:not(:disabled),
+        .toolbar #abLoopBtn:hover:not(:disabled) { filter: brightness(0.93); }
 
-    /* ── FOOTER ── */
-    footer {
-      background: var(--bg); border-top: 1px solid var(--border);
-      padding: 2rem; text-align: center; font-size: .82rem; color: var(--text3);
-      display: flex; flex-direction: column; gap: .5rem; align-items: center;
-    }
-    footer a { color: var(--text2); text-decoration: none; }
-    footer a:hover { color: var(--text); }
-    .footer-links { display: flex; gap: 1.5rem; flex-wrap: wrap; justify-content: center; }
+        /* Botón notas activas */
+        #activeNotesBtn.active {
+            background: var(--c-accent-bg);
+            border-color: var(--c-accent);
+            color: var(--c-text);
+        }
 
-    /* ── LIGHTBOX ── */
-    #lb {
-      display: none; position: fixed; inset: 0; z-index: 999;
-      background: rgba(0,0,0,.93); align-items: center; justify-content: center;
-      cursor: zoom-out;
-    }
-    #lb.open { display: flex; }
-    #lb img { max-width: 92vw; max-height: 88vh; border-radius: 6px; box-shadow: 0 0 60px rgba(0,0,0,.8); }
-    #lb-close {
-      position: fixed; top: 1.2rem; right: 1.5rem;
-      color: #fff; font-size: 2rem; cursor: pointer; opacity: .7; z-index: 1000;
-    }
-    #lb-close:hover { opacity: 1; }
-  </style>
+
+        /* ── Área de contenido (info + grid) ── */
+        .content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            padding: 8px 12px;
+            gap: 6px;
+        }
+
+        .info {
+            background: var(--c-panel);
+            border: 1px solid var(--c-border);
+            border-radius: 5px;
+            padding: 6px 10px;
+            font-family: monospace;
+            font-size: 11px;
+            color: var(--c-text3);
+            max-height: none;
+            overflow-y: visible;
+            flex-shrink: 0;
+        }
+
+        /* ── Piano roll: columna fija + canvas scrollable ── */
+        .piano-roll-wrapper {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            border-radius: 6px;
+            border: 1px solid var(--c-border);
+            background: var(--c-deep);
+            min-height: 0;
+        }
+
+        /* Columna de notas (fija, no se mueve al hacer scroll horizontal) */
+        .notes-panel-scroll {
+            width: 75px;  /* Aumentado de 62 a 75 */
+            flex-shrink: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: none;       /* Firefox */
+            border-right: 1px solid var(--c-border);
+            background: var(--c-deep);
+        }
+        .notes-panel-scroll::-webkit-scrollbar { display: none; }
+
+        /* Área scrollable del grid */
+        .grid-scroll {
+            flex: 1;
+            overflow: auto;
+            position: relative;
+        }
+
+        canvas {
+            display: block;
+            background: var(--c-canvas);
+            cursor: crosshair;
+        }
+        /* Modo dibujo (B / ✏): cursor distinto para saber que arrastrar crea notas */
+        #pianoRollCanvas.draw-mode { cursor: cell; }
+
+        /* ── Minimap panorámico ── */
+        .minimap-wrapper {
+            display: flex;
+            flex-shrink: 0;
+            height: 28px;
+            border-bottom: 1px solid var(--c-border);
+            background: var(--c-ruler);
+        }
+        .minimap-spacer {
+            width: 75px;
+            flex-shrink: 0;
+            background: var(--c-deep);
+            border-right: 1px solid var(--c-border2);
+        }
+        .minimap-area {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+        #minimapCanvas {
+            display: block;
+            width: 100%;
+            height: 28px;
+            cursor: pointer;
+        }
+
+        /* ── Regla de compases (tipo DAW) ── */
+        .ruler-wrapper {
+            display: flex;
+            flex-shrink: 0;
+            height: 46px;   /* bucle 12 + compases 34; +16 de sección si hay marcadores (lo ajusta timeline-ruler.js) */
+            border-bottom: 1px solid var(--c-border2);
+            background: var(--c-ruler);
+        }
+        .ruler-spacer {
+            width: 75px;
+            flex-shrink: 0;
+            background: var(--c-deep);
+            border-right: 1px solid var(--c-border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: var(--c-ruler-text);
+            letter-spacing: 1px;
+            font-family: monospace;
+            user-select: none;
+        }
+        .ruler-scroll-area {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+        #timelineRulerCanvas { display: block; }
+        #timelinePlayhead {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #ff3333;
+            opacity: 0.85;
+            pointer-events: none;
+            display: none;
+            box-shadow: 0 0 6px #ff3333aa;
+        }
+
+        /* ── Overlay drag & drop ── */
+        #dropOverlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(5, 5, 20, 0.82);
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+        }
+        #dropOverlayBox {
+            border: 2px dashed #66aaff;
+            border-radius: 12px;
+            padding: 32px 48px;
+            text-align: center;
+            color: #99ccff;
+            font-size: 18px;
+            font-family: 'Segoe UI', monospace;
+            background: rgba(10, 20, 50, 0.7);
+        }
+
+        /* ── Historial de recientes (lista inline en el menú) ── */
+        #recentInMenuList {
+            border-top: 1px solid #2a2a44;
+            margin-top: 4px;
+        }
+        .rf-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 7px 10px;
+            cursor: pointer;
+            font-size: 11px;
+            gap: 8px;
+            border-bottom: 1px solid #1e1e3a;
+        }
+        .rf-item:hover { background: #1a1a40; }
+        .rf-name {
+            color: #aaccff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 160px;
+        }
+        .rf-age  { color: #555577; font-size: 10px; flex-shrink: 0; }
+        .rf-empty { padding: 10px; color: #555577; font-size: 11px; text-align: center; }
+        .rf-clear {
+            padding: 6px 10px;
+            color: #664455;
+            font-size: 10px;
+            cursor: pointer;
+            text-align: right;
+        }
+        .rf-clear:hover { color: #ff6677; }
+
+        /* ── Carril de velocidades ── */
+        .velocity-lane-wrapper {
+            display: flex;
+            flex-shrink: 0;
+            height: 68px;
+            border-top: 1px solid var(--c-border);
+            background: var(--c-deep);
+        }
+        .velocity-lane-spacer {
+            width: 75px;
+            flex-shrink: 0;
+            background: var(--c-deep);
+            border-right: 1px solid var(--c-border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: var(--c-label);
+            letter-spacing: 1px;
+            font-family: monospace;
+            user-select: none;
+        }
+        .velocity-lane-scroll {
+            flex: 1;
+            overflow: hidden;
+        }
+        #velocityLaneCanvas {
+            display: block;
+            cursor: ns-resize;
+            background: var(--c-canvas);
+        }
+
+        /* Fila de acordes: wrapper con spacer alineado a la columna de notas */
+        .chord-row-wrapper {
+            display: flex;
+            flex-shrink: 0;
+            border-top: 1px solid var(--c-border);
+            border-radius: 0 0 6px 6px;
+            overflow: hidden;
+        }
+        .chord-row-spacer {
+            width: 75px;  /* Debe coincidir con .notes-panel-scroll */
+            flex-shrink: 0;
+            background: var(--c-deep);
+            border-right: 1px solid var(--c-border);
+        }
+        #chordRowContainer {
+            white-space: nowrap;
+            overflow: hidden;   /* scroll controlado por JS en sincronía con gridScroll */
+            flex: 1;
+            min-height: 52px;
+        }
+
+        /* Bloque seleccionado por el popup (clase, inmune a inline-style clear del playback) */
+        #chordRowContainer .chord-block-selected {
+            outline:    3px solid #ffdd44 !important;
+            box-shadow: 0 0 12px rgba(255,220,0,0.75), inset 0 0 8px rgba(255,200,0,0.15) !important;
+            position:   relative !important;
+            z-index:    2 !important;
+        }
+
+        /* ── Panel Motor Map colapsable ── */
+        .motor-map-panel {
+            flex-shrink: 0;
+            background: var(--c-deep);
+            border-top: 1px solid var(--c-border);
+            font-family: 'Segoe UI', monospace;
+            font-size: 12px;
+            color: var(--c-text2);
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0.25s ease;
+        }
+        .motor-map-panel.open {
+            position: fixed;
+            top: 150px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            max-height: none;
+            z-index: 1000;
+            border-radius: 0;
+            border-top: 1px solid var(--c-border);
+            display: flex;
+            flex-direction: column;
+        }
+        .motor-map-panel.open .motor-map-inner {
+            flex: 1;
+            max-height: none;
+            overflow-y: auto;
+        }
+        /* ── Panel de acordes colapsable ── */
+        .chord-panel { flex-shrink:0; background:var(--c-cp-bg); border-top:1px solid var(--c-border2); max-height:0; overflow:hidden; transition:max-height .28s ease; }
+        .chord-panel.open { max-height:320px; }
+        .chord-panel-body { display:flex; flex-direction:column; height:290px; }
+        .chord-panel-columns { display:flex; flex:1; min-height:0; }
+        .chord-panel-spacer { width:75px; flex-shrink:0; background:var(--c-cp-spacer); border-right:1px solid var(--c-border2); }
+        .chord-panel-content { flex:1; overflow:hidden; display:flex; }
+        #chordColsSlider { display:flex; width:100%; height:100%; }
+        .chord-labels-col { width:100px; flex-shrink:0; background:var(--c-cp-labels); border-right:1px solid var(--c-border2); padding:8px 6px 6px 8px; box-sizing:border-box; overflow:hidden; }
+        .chord-labels-col .cp-section { background:transparent; padding:5px 0; margin-bottom:4px; }
+        .chord-labels-col .cp-row { justify-content:flex-start; }
+        .chord-col { flex-shrink:0; padding:6px 10px 4px; border-right:1px solid var(--c-cp-colsep); cursor:pointer; position:relative; overflow-y:auto; overflow-x:hidden; box-sizing:border-box; transition:filter .1s; }
+        .chord-col:last-child { border-right:none; }
+        .chord-col:hover { filter:brightness(1.15); }
+        .chord-col.cp-current { border-top:2px solid #4488ff; }
+        .chord-col.cp-prev { opacity:.45; }
+        .chord-col-progress { position:sticky; bottom:0; left:0; height:3px; background:linear-gradient(90deg,#4488ff,#88aaff); width:0%; pointer-events:none; margin-top:4px; }
+        /* filas etiqueta/valor estilo popup */
+        .cp-section { background:var(--c-cp-section); border-radius:4px; padding:4px 8px; margin-bottom:3px; }
+        .cp-row { display:flex; justify-content:flex-start; align-items:baseline; min-height:17px; margin-bottom:2px; gap:6px; }
+        .cp-row:last-child { margin-bottom:0; }
+        .cp-lbl { color:var(--c-cp-lbl); font-size:10px; text-transform:uppercase; letter-spacing:.4px; flex-shrink:0; white-space:nowrap; }
+        .cp-val { color:var(--c-cp-val); font-size:11px; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; width:100%; }
+        .cp-mono { font-family:monospace; }
+        .cp-dim .cp-lbl, .cp-dim .cp-val { color:var(--c-cp-dim) !important; font-size:10px; }
+
+        .cp-chips { display:flex; flex-wrap:wrap; gap:3px; }
+        .cp-chip { background:var(--c-cp-chip-bg); border:1px solid var(--c-cp-chip-bd); border-radius:4px; padding:2px 7px; font-size:10px; font-family:monospace; color:var(--c-cp-chip-tx); }
+        .cp-counter { font-size:9px; color:var(--c-cp-dim); text-align:right; margin-bottom:2px; letter-spacing:.3px; }
+        .chord-col.cp-current .cp-counter { color:#4488ff; }
+        .chord-panel-footer { display:flex; align-items:center; gap:8px; padding:3px 8px 3px 83px; border-top:1px solid var(--c-border2); background:var(--c-cp-spacer); flex-shrink:0; min-height:32px; box-sizing:border-box; }
+        /* Misma altura que los botones de la barra de herramientas */
+        .cpanel-btn { height:26px; display:inline-flex; align-items:center; justify-content:center; gap:5px;background:var(--c-ok-bg); border:1px solid var(--c-ok-border); color:var(--c-ok-text); border-radius:4px; padding:0 12px; cursor:pointer; font-size:12px; font-weight:600; transition:filter .12s; box-sizing:border-box; }
+        .chord-panel-footer .cp-icon { display:none; }   /* en móvil sustituye al texto "Repetir" */
+        .cpanel-btn:hover:not(:disabled) { background:var(--c-ok-bg); filter:brightness(1.15); }
+        .cpanel-btn:active { filter:brightness(.9); }
+        .cpanel-btn:disabled { opacity:.35; cursor:default; }
+        .cpanel-btn-auto { background:var(--c-accent-bg); border-color:var(--c-accent); color:var(--c-accent); }
+        .cpanel-btn-auto:hover:not(:disabled) { background:var(--c-accent-bg); }
+        .cpanel-btn-auto.cpop-auto-on { background:#0d3a7a; border-color:#4488ff; color:#fff; box-shadow:0 0 8px rgba(68,136,255,.5); }
+        .cpanel-btn-close { margin-left:auto; background:var(--c-control); border-color:var(--c-border); color:var(--c-text2); }
+        .cpanel-btn-close:hover:not(:disabled) { background:var(--c-control); }
+        .cpanel-repeat { display:flex; align-items:center; gap:4px; font-size:12px; color:var(--c-text2); cursor:pointer; white-space:nowrap; user-select:none; }
+        .cpanel-repeat input { accent-color:var(--c-accent); margin:0; cursor:pointer; }
+
+        /* ── Móvil / pantallas estrechas ── */
+        @media (max-width: 768px) {
+            /* Barra en una sola fila deslizable con el dedo */
+            .toolbar {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                overflow-y: hidden;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                padding: 6px 6px;
+                gap: 6px;
+            }
+            .toolbar::-webkit-scrollbar { display: none; }
+            .toolbar > * { flex-shrink: 0; }
+            /* Más alta para deslizarla con el dedo sin tener que afinar */
+            .toolbar button, #appMenu button { height: 38px; padding: 0 12px; font-size: 14px; }
+            .toolbar .btn-transport { min-width: 44px; font-size: 18px; }
+            .toolbar .btn-narrow, #appMenu .btn-narrow { width: 38px; font-size: 18px; }
+            .toolbar #bpmInput { height: 38px; width: 58px !important; font-size: 14px !important; box-sizing: border-box; }
+            /* El menú 🎹 se coloca por JS bajo su botón (app-menu.js): solo limitar el ancho */
+            #appMenu { max-width: calc(100vw - 12px); }
+            /* Botones con icono: solo el icono */
+            .toolbar .tb-txt, .tb-group-label { display: none; }
+            /* Panel de acordes: misma altura que la barra y solo símbolos, en una fila */
+            .chord-panel-footer { padding: 5px 6px; gap: 6px; }
+            .cpanel-btn { height: 38px; min-width: 44px; padding: 0 10px; font-size: 16px; }
+            .chord-panel-footer .cp-txt  { display: none; }
+            .chord-panel-footer .cp-icon { display: inline; font-size: 16px; }
+            .cpanel-repeat { height: 38px; }
+            .cpanel-repeat input { width: 20px; height: 20px; }
+        }
+        .motor-map-inner {
+            overflow-y: auto;
+            max-height: 200px;
+            padding: 6px 14px 10px;
+        }
+        .motor-map-inner table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .motor-map-inner th {
+            color: var(--c-label);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: .5px;
+            padding: 3px 6px;
+            border-bottom: 1px solid var(--c-border2);
+            text-align: left;
+            position: sticky;
+            top: 0;
+            background: var(--c-deep);
+        }
+        .motor-map-inner td { padding: 2px 6px; border-bottom: 1px solid var(--c-border2); }
+        .motor-map-inner tr:hover td { background: var(--c-control); }
+        .motor-map-inner tr.mm-selected td { background: var(--c-control-h); }
+        .mm-input {
+            width: 54px;
+            background: var(--c-input);
+            color: var(--c-text);
+            border: 1px solid var(--c-border);
+            border-radius: 3px;
+            padding: 1px 4px;
+            font-size: 11px;
+        }
+        .mm-test-btn {
+            margin: 4px 0 0 14px;
+            font-size: 11px;
+            padding: 3px 10px;
+            background: var(--c-ok-bg);
+            border-color: var(--c-ok-border);
+            color: var(--c-ok-text);
+        }
+        .mm-test-btn.mm-io-btn {
+            background: var(--c-accent-bg);
+            border-color: var(--c-accent);
+            color: var(--c-accent);
+        }
+        /* ── Panel Servos: tabla compacta + prueba rápida ── */
+        #motorEscalaPanel .motor-map-inner { padding: 0 14px 4px; }
+        #motorEscalaPanel .motor-map-inner table { width: auto; }
+        #motorEscalaPanel .motor-map-inner th { padding: 2px 8px; }
+        #motorEscalaPanel .motor-map-inner td { padding: 1px 8px; line-height: 18px; }
+        #motorEscalaPanel .motor-map-inner tr { scroll-margin-top: 22px; }
+        #motorEscalaPanel .mm-input { width: 46px; height: 18px; padding: 0 3px; box-sizing: border-box; }
+        #motorEscalaPanel .mm-test-btn { margin: 0; }
+        .mm-hit-btn {
+            width: 22px; height: 18px; padding: 0; line-height: 16px; font-size: 10px;
+            background: var(--c-ok-bg); border: 1px solid var(--c-ok-border); color: var(--c-ok-text);
+            border-radius: 3px; cursor: pointer;
+        }
+        .mm-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:4px 14px; flex-shrink:0; font-size:11px; }
+        .mm-tools select, .mm-tools .mm-input { height: 22px; }
+        .mm-tools select { background: var(--c-input); color: var(--c-text); border: 1px solid var(--c-border); border-radius: 3px; font-size: 11px; }
+        @keyframes mmHitFlash { from { box-shadow: inset 0 0 0 2px var(--c-accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
+        .motor-map-inner tr.mm-hit td { animation: mmHitFlash .45s ease-out; }
+
+        .me-close-btn { background:none;border:none;color:var(--c-tab-text);font-size:16px;cursor:pointer;padding:0 6px;line-height:1; }
+        .me-close-btn:hover:not(:disabled) { background:none;color:#ff6666; }
+
+        /* ── Panel unificado Motor/Escala ── */
+        #motorEscalaPanel { display: none; }
+        #motorEscalaPanel.me-open { display: flex; }
+
+        .me-tab-btn {
+            background: none;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: #555577;
+            font-size: 12px;
+            padding: 0 18px;
+            cursor: pointer;
+            height: 100%;
+            white-space: nowrap;
+            transition: color .15s, border-color .15s;
+        }
+        .me-tab-btn:hover { color: #9999cc; }
+        .me-tab-btn.me-tab-active {
+            color: #aaccff;
+            border-bottom-color: #4488ff;
+        }
+    </style>
 </head>
 <body>
 
-<!-- ═══════════════ NAV ═══════════════ -->
-<nav>
-  <a href="#" class="nav-logo">Piano<span>Roll</span></a>
-  <ul class="nav-links">
-    <li><a href="#gallery"  data-es>Galería</a>  <a href="#gallery"  data-en>Gallery</a></li>
-    <li><a href="#features" data-es>Funciones</a><a href="#features" data-en>Features</a></li>
-    <li><a href="#video"    data-es>Demo</a>      <a href="#video"    data-en>Demo</a></li>
-    <li><a href="#contacto" data-es>Contacto</a><a href="#contacto" data-en>Contact</a></li>
-  </ul>
-  <div style="display:flex;gap:.8rem;align-items:center;">
-    <div class="lang-toggle">
-      <button class="lang-btn active" onclick="setLang('es')">ES</button>
-      <button class="lang-btn"        onclick="setLang('en')">EN</button>
-    </div>
-    <a href="./midiGrid.html" class="nav-cta" data-es>Abrir app →</a>
-    <a href="./midiGrid.html" class="nav-cta" data-en>Open app →</a>
-  </div>
-</nav>
+<!-- ══════════════ BARRA DE HERRAMIENTAS ══════════════ -->
+<div class="toolbar">
 
-<!-- ═══════════════ HERO ═══════════════ -->
-<section class="hero" style="background-image:url('img/vista_leds_frontal.jpg');background-size:cover;background-position:center;background-repeat:no-repeat;">
-  <div class="hero-bg"></div>
-  <p class="hero-eyebrow">Robot pianista · MIDI · ESP32 · Impresión 3D</p>
-  <h1 data-es>Un robot que toca<br>el piano de verdad</h1>
-  <h1 data-en>A robot that plays<br>a real piano</h1>
-  <p class="hero-sub" data-es>
-    Servos controlados por ESP32, piezas impresas en 3D, LEDs sincronizados con cada nota
-    y un secuenciador MIDI web que lo orquesta todo desde el navegador.
-  </p>
-  <p class="hero-sub" data-en>
-    ESP32-driven servos, 3D-printed parts, LEDs synced to every note
-    and a web MIDI sequencer that orchestrates it all from the browser.
-  </p>
-  <div class="hero-badges">
-    <a class="badge" href="https://www.printables.com/model/1658534-piano-robot-synchronized-servo-motion-for-midi-pla/files" target="_blank" rel="noopener" style="text-decoration:none;">Impresión 3D — 7 piezas STL ↗</a>
-    <a class="badge" href="https://www.instagram.com/piano__roll" target="_blank" rel="noopener" style="text-decoration:none;">Instagram ↗</a>
-    <a class="badge" href="https://github.com/portab76/aTambor" target="_blank" rel="noopener" style="text-decoration:none;">Open Source ↗</a>
-    <a class="badge" href="https://developer.chrome.com/docs/capabilities/serial" target="_blank" rel="noopener" style="text-decoration:none;">Web Serial API ↗</a>
-    <a class="badge" href="https://github.com/mudcube/MIDI.js" target="_blank" rel="noopener" style="text-decoration:none;">MIDI.js ↗</a>
-    <a class="badge" href="https://docs.espressif.com/projects/esp-idf/en/latest/esp32/" target="_blank" rel="noopener" style="text-decoration:none;">ESP32 docs ↗</a>
-    <a class="badge" href="https://learn.adafruit.com/16-channel-pwm-servo-driver" target="_blank" rel="noopener" style="text-decoration:none;">PCA9685 guide ↗</a>
-  </div>
-</section>
+    <!-- ── Logo + menú desplegable ── -->
+    <div style="position:relative;flex-shrink:0;">
+        <button id="appMenuBtn" onclick="toggleAppMenu()"
+                title="Menú principal"
+                style="background:none;border:1px solid transparent;color:#7a7aff;
+                       font-size:13px;font-weight:bold;cursor:pointer;padding:3px 8px;
+                       border-radius:4px;display:flex;align-items:center;gap:5px;
+                       white-space:nowrap;line-height:1.4;"
+                onmouseover="this.style.borderColor='#3a3a6a'"
+                onmouseout="this.style.borderColor='transparent'">
+            🎹<span class="tb-txt"> Piano<span style="color:#5f5fae;font-weight:normal;">Roll</span> 🤖</span>
+            <span id="appMenuArrow" style="font-size:8px;transition:transform .22s;display:inline-block;">▾</span>
+        </button>
 
-<!-- ═══════════════ GALERÍA VISTAS ═══════════════ -->
-<hr class="divider">
-<section id="gallery">
-  <div class="section-inner">
-    <p class="section-label" data-es>El robot</p>
-    <p class="section-label" data-en>The robot</p>
-    <h2 class="section-title" style="max-width:100%;" data-es>Servos ES08MA, piezas impresas y un teclado que toca solo</h2>
-    <h2 class="section-title" style="max-width:100%;" data-en>ES08MA servos, 3D-printed parts and a keyboard that plays itself</h2>
-    <div class="gallery-grid">
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_panoramica.jpg"       alt="Vista panorámica — robot completo">
-        <div class="gallery-caption" data-es>Vista panorámica — robot completo</div>
-        <div class="gallery-caption" data-en>Panoramic view — full robot</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_frontal.jpg"           alt="Vista frontal — servos ES08MA en detalle">
-        <div class="gallery-caption" data-es>Vista frontal — servos ES08MA</div>
-        <div class="gallery-caption" data-en>Front view — ES08MA servos</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_lateral_blancas.jpg"   alt="Vista lateral — teclas blancas y electrónica">
-        <div class="gallery-caption" data-es>Lateral — teclas blancas + ESP32</div>
-        <div class="gallery-caption" data-en>Side — white keys + ESP32</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_lateral_negras.jpg"    alt="Vista lateral — teclas negras con LEDs">
-        <div class="gallery-caption" data-es>Lateral — teclas negras + LEDs</div>
-        <div class="gallery-caption" data-en>Side — black keys + LEDs</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_superior.jpg"          alt="Vista superior — cableado completo">
-        <div class="gallery-caption" data-es>Superior — cableado de servos</div>
-        <div class="gallery-caption" data-en>Top — servo wiring</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_inferior.jpg"          alt="Vista inferior — mecanismo completo">
-        <div class="gallery-caption" data-es>Inferior — mecanismo completo</div>
-        <div class="gallery-caption" data-en>Bottom — full mechanism</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_leds_frontal.jpg"      alt="LEDs azules encendidos — vista frontal">
-        <div class="gallery-caption" data-es>LEDs frontales encendidos</div>
-        <div class="gallery-caption" data-en>Front LEDs on</div>
-      </div>
-      <div class="gallery-item" onclick="openLb(this.querySelector('img'))">
-        <img src="img/vista_leds_interior.jpg"     alt="LEDs — perspectiva interior en profundidad">
-        <div class="gallery-caption" data-es>LEDs — perspectiva interior</div>
-        <div class="gallery-caption" data-en>LEDs — interior perspective</div>
-      </div>
-    </div>
-  </div>
-</section>
+        <div id="appMenu"
+             style="position:absolute;top:calc(100% + 5px);left:0;
+                    background:#1a1a30;border:1px solid #3a3a5a;
+                    border-radius:0 6px 6px 6px;z-index:9999;
+                    min-width:220px;max-height:0;overflow:hidden;
+                    transition:max-height .26s ease;
+                    box-shadow:0 10px 30px #00000099;">
 
+            <div style="padding:10px 12px;display:flex;flex-direction:column;gap:10px;">
 
-<!-- ═══════════════ 3 PILARES ═══════════════ -->
-<hr class="divider">
-<section id="features">
-  <div class="section-inner">
-    <p class="section-label" data-es>Por qué PianoRoll</p>
-    <p class="section-label" data-en>Why PianoRoll</p>
-    <h2 class="section-title" data-es style="max-width:100%;white-space:nowrap;font-size:clamp(1rem,3vw,2.2rem);">Tres cosas que ningún otro secuenciador web combina</h2>
-    <h2 class="section-title" data-en>Three things no other web sequencer combines</h2>
-    <div class="pillars">
-      <div class="pillar">
-        <div class="pillar-icon blue">⚙️</div>
-        <h3 data-es>Control de hardware real</h3>
-        <h3 data-en>Real hardware control</h3>
-        <p data-es>Envía comandos en tiempo real a servos, solenoides y motores conectados a un ESP32 via WebSocket WiFi o USB Serial. Sincronización beat-by-beat con corrección de drift.</p>
-        <p data-en>Sends real-time commands to servos, solenoids and motors connected to an ESP32 via WebSocket WiFi or USB Serial. Beat-by-beat sync with drift correction.</p>
-      </div>
-      <div class="pillar">
-        <div class="pillar-icon cyan">🎹</div>
-        <h3 data-es>Secuenciador MIDI completo</h3>
-        <h3 data-en>Full MIDI sequencer</h3>
-        <p data-es>Grid con arrastrar y soltar, carril de velocidades, 128 instrumentos GM, importación y exportación de archivos .mid estándar compatibles con cualquier DAW.</p>
-        <p data-en>Drag-and-drop grid, velocity lane, 128 GM instruments, standard .mid import and export compatible with any DAW.</p>
-      </div>
-      <div class="pillar">
-        <div class="pillar-icon gold">🧠</div>
-        <h3 data-es>Análisis armónico en tiempo real</h3>
-        <h3 data-en>Real-time harmonic analysis</h3>
-        <p data-es>Detección automática de tonalidad (Krumhansl-Kessler), acordes con Tonal.js, heat map 4D y análisis de cadencias mientras compones.</p>
-        <p data-en>Automatic key detection (Krumhansl-Kessler), chords with Tonal.js, 4D heat map and cadence analysis as you compose.</p>
-      </div>
+                <!-- Fila: acciones de archivo en rejilla 2×2 -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+                    <button id="newGridBtn" onclick="tabNewWithDialog();closeAppMenu()"
+                            title="Nuevo grid vacío" class="menu-btn">📄 Nuevo</button>
+                    <button onclick="document.getElementById('midiFileInput').click();closeAppMenu()"
+                            title="Añadir archivos MIDI a la biblioteca" class="menu-btn">🎵 Abrir (.mid)</button>
+                    <button id="saveProjectBtn" title="Guardar proyecto como JSON" class="menu-btn">💾 Guardar (.json)</button>
+                    <button id="loadProjectBtn" title="Cargar proyecto JSON" class="menu-btn">📂 Cargar (.json)</button>
+                    <button id="exportMidiMenuBtn" onclick="promptExportMidi();closeAppMenu()"
+                            title="Exportar composición como archivo .mid compatible con cualquier DAW"
+                            class="menu-btn">⬇ Export .mid</button>
+                    <button onclick="openMMLImportModal();closeAppMenu()"
+                            title="Importar notación MML" class="menu-btn">🎼 Cargar MML</button>
+                </div>
+                <!-- Recientes -->
+                <button onclick="toggleRecentInMenu()" class="menu-btn" title="Proyectos .json abiertos o guardados recientemente"
+                        style="width:100%;text-align:left;">🕐 Proyectos recientes</button>
+                <div id="recentInMenuList" style="display:none;margin-top:2px;"></div>
+
+                <!-- Separador -->
+                <div style="border-top:1px solid #2a2a44;"></div>
+
+                <!-- Fila: compases + ayuda -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+                    <button id="themeToggleBtn" onclick="toggleTheme()"
+                            title="Cambiar tema claro/oscuro" class="menu-btn" style="text-align:center;">
+                        ☀️ Claro
+                    </button>
+                    <button onclick="showHelpModal();closeAppMenu()"
+                            title="Atajos y controles" class="menu-btn" style="text-align:center;">
+                        ❓ Ayuda
+                    </button>
+                </div>
+
+                <div style="border-top:1px solid #2a2a44;"></div>
+
+                <!-- Fila: compases -->
+                <div>
+                    <div style="font-size:9px;color:#4a4a70;letter-spacing:1px;margin-bottom:5px;">COMPASES</div>
+                    <div style="display:flex;align-items:center;gap:5px;">
+                        <button id="removeMeasuresBtn" onclick="removeMeasures()"
+                                title="Quitar compases" class="menu-btn btn-narrow" disabled>−</button>
+                        <select id="phraseUnitSelect" title="Nº de compases a añadir/quitar"
+                                style="flex:1;font-size:11px;height:26px;background:var(--c-control);
+                                       color:var(--c-text2);border:1px solid var(--c-border3);border-radius:4px;
+                                       padding:0 2px;">
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="4" selected>4</option>
+                            <option value="8">8</option>
+                        </select>
+                        <button id="addMeasuresBtn" onclick="addMeasures()"
+                                title="Añadir compases" class="menu-btn btn-narrow" disabled>+</button>
+                    </div>
+                </div>
+
+                <div style="border-top:1px solid #2a2a44;"></div>
+
+                <!-- LEDs -->
+                <div>
+                    <div style="font-size:9px;color:#4a4a70;letter-spacing:1px;margin-bottom:6px;">LEDS</div>
+                    <!-- Los LEDs se pintan siempre con el color de cada nota en el grid
+                         (state.ledColorMode = 'grid', fijado en state.js). -->
+                    <label title="Anticipación LED Synthesia: el LED rojo se enciende N ms antes del golpe"
+                           style="font-size:11px;color:#888;display:flex;align-items:center;gap:6px;">
+                        <span>Avance:</span>
+                        <input type="range" id="ledAdvanceInput" min="0" max="800" step="50" value="0"
+                               style="flex:1;accent-color:#ff3333;"
+                               oninput="state.ledAdvanceMs=parseInt(this.value);document.getElementById('ledAdvanceVal').textContent=this.value+'ms'">
+                        <span id="ledAdvanceVal" style="min-width:36px;color:#ff3333;text-align:right;">0ms</span>
+                    </label>
+                </div>
+
+            </div>
+        </div>
     </div>
 
-    <div style="margin:2.5rem 0;">
-      <img src="img/programa.jpg" alt="Interfaz del secuenciador PianoRoll"
-           style="width:100%;border-radius:12px;border:1px solid var(--border);box-shadow:0 8px 40px rgba(0,0,0,.5);">
-    </div>
-
-    <div class="features-grid">
-      <div class="feat-card">
-        <h4><span class="dot dot-blue"></span><span data-es>Multipestaña</span><span data-en>Multi-tab</span></h4>
-        <p data-es>Varios proyectos abiertos con historial de deshacer independiente por pestaña.</p>
-        <p data-en>Multiple projects open with independent undo history per tab.</p>
-      </div>
-      <div class="feat-card">
-        <h4><span class="dot dot-cyan"></span><span data-es>AudioContext Scheduler</span><span data-en>AudioContext Scheduler</span></h4>
-        <p data-es>100 ms de lookahead para timing sample-accurate. Sin jitter por setInterval.</p>
-        <p data-en>100 ms lookahead for sample-accurate timing. No setInterval jitter.</p>
-      </div>
-      <div class="feat-card">
-        <h4><span class="dot dot-gold"></span><span data-es>Importación MML</span><span data-en>MML Import</span></h4>
-        <p data-es>Pega notación MML directamente y aparece en el grid.</p>
-        <p data-en>Paste MML notation directly and it populates the grid.</p>
-      </div>
-      <div class="feat-card">
-        <h4><span class="dot dot-blue"></span><span data-es>Minimap</span><span data-en>Minimap</span></h4>
-        <p data-es>Vista panorámica del proyecto con scrub rápido.</p>
-        <p data-en>Full-project overview with quick scrub.</p>
-      </div>
-      <div class="feat-card">
-        <h4><span class="dot dot-red"></span><span data-es>Mapa de motores</span><span data-en>Motor Map</span></h4>
-        <p data-es>Asigna notas MIDI a servos físicos con HIT_MS garantizado por tecla.</p>
-        <p data-en>Map MIDI notes to physical servos with guaranteed HIT_MS per key.</p>
-      </div>
-      <div class="feat-card">
-        <h4><span class="dot dot-green"></span><span data-es>Sin instalación</span><span data-en>Zero install</span></h4>
-        <p data-es>Funciona en Chrome, Edge y Opera. Sin npm, sin Electron, sin plugins.</p>
-        <p data-en>Works in Chrome, Edge and Opera. No npm, no Electron, no plugins.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══════════════ HARDWARE ═══════════════ -->
+    <!-- inputs ocultos de archivo (sin posición visual) -->
+    <input type="file" id="midiFileInput" accept=".mid,.midi" multiple style="display:none;">
+    <input type="file" id="loadProjectInput" accept=".json" style="display:none;">
 
 
-<!-- ═══════════════ VÍDEO ═══════════════ -->
-<hr class="divider">
-<section id="video" class="video-section">
-  <div class="section-inner" style="display:flex;flex-direction:column;align-items:center;text-align:center;">
-    <p class="section-label" data-es>Demo en vivo</p>
-    <p class="section-label" data-en>Live demo</p>
-    <h2 class="section-title" data-es>Escúchalo tocar</h2>
-    <h2 class="section-title" data-en>Hear it play</h2>
-    <p class="section-desc" data-es style="margin:1rem auto 0;">
-      El robot tocando una secuencia compuesta en PianoRoll y enviada al ESP32 en tiempo real.
-    </p>
-    <p class="section-desc" data-en style="margin:1rem auto 0;">
-      The robot playing a sequence composed in PianoRoll and sent to the ESP32 in real time.
-    </p>
-    <div style="display:flex;gap:1.5rem;flex-wrap:wrap;justify-content:center;margin-top:2rem;">
-      <iframe src="https://www.linkedin.com/embed/feed/update/urn:li:ugcPost:7469004933082787840?collapsed=1"
-              height="500" width="504" frameborder="0" allowfullscreen
-              title="Publicación integrada" style="border-radius:12px;max-width:100%;"></iframe>
-      <iframe src="https://www.linkedin.com/embed/feed/update/urn:li:ugcPost:7457515731757375488?collapsed=1"
-              height="500" width="504" frameborder="0" allowfullscreen
-              title="Publicación integrada" style="border-radius:12px;max-width:100%;"></iframe>
-    </div>
-  </div>
-</section>
+    <!-- ── Biblioteca ── -->
+    <button id="libraryBtn" onclick="toggleLibraryPanel()"
+            title="Biblioteca MIDI: archivos cargados y sus canales (abrir, combinar, escuchar)">🎼<span class="tb-txt"> Biblioteca</span></button>
 
-<!-- ═══════════════ CONTACTO ═══════════════ -->
-<hr class="divider">
-<section id="contacto" style="text-align:center;">
-  <div class="section-inner" style="display:flex;flex-direction:column;align-items:center;">
-    <p class="section-label" data-es>Contacto</p>
-    <p class="section-label" data-en>Contact</p>
-    <h2 class="section-title" data-es>¿Quieres uno? ¿Tienes preguntas?</h2>
-    <h2 class="section-title" data-en>Want one? Got questions?</h2>
-    <p class="section-desc" data-es style="max-width:520px;margin:1rem auto 2rem;">
-      Escríbeme por WhatsApp — respondo en menos de 24 h. Puedo fabricar una unidad, resolver dudas técnicas o hablar de colaboraciones.
-    </p>
-    <p class="section-desc" data-en style="max-width:520px;margin:1rem auto 2rem;">
-      Message me on WhatsApp — I reply within 24 h. I can build a unit, answer technical questions or discuss collaborations.
-    </p>
-    <a href="https://wa.me/34669517891?text=Hola%2C%20me%20interesa%20el%20robot%20pianista%20aTambor"
-       target="_blank" rel="noopener"
-       style="display:inline-flex;align-items:center;gap:.75rem;background:#25D366;color:#fff;font-weight:700;font-size:1.05rem;padding:.9rem 2rem;border-radius:50px;text-decoration:none;box-shadow:0 4px 20px rgba(37,211,102,.35);transition:transform .15s,box-shadow .15s;"
-       onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 6px 28px rgba(37,211,102,.5)'"
-       onmouseout="this.style.transform='';this.style.boxShadow='0 4px 20px rgba(37,211,102,.35)'">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-      <span data-es>Escríbeme por WhatsApp</span><span data-en>Message me on WhatsApp</span>
-    </a>
-    <p style="margin-top:1.5rem;font-size:.85rem;color:var(--text3);">
-      <a href="mailto:portab76@gmail.com" style="color:var(--text3);">portab76@gmail.com</a>
-    </p>
-  </div>
-</section>
+    <div class="toolbar-sep"></div>
 
-<!-- ═══════════════ FOOTER ═══════════════ -->
-<footer>
-  <div class="footer-links">
-    <a href="./midiGrid.html"  data-es>Abrir app</a><a href="./midiGrid.html" data-en>Open app</a>
-    <a href="https://www.printables.com/model/1658534" target="_blank">Printables</a>
-    <a href="https://github.com/portab76/aTambor" target="_blank">GitHub</a>
-    <a href="mailto:portab76@gmail.com">Contacto</a>
-    <a href="nautica/"  data-es>Náutica</a><a href="nautica/"  data-en>Nautical</a>
-    <a href="news/"     data-es>Noticias</a><a href="news/"    data-en>News</a>
-    <a href="./_index.php"  data-es>Videos</a><a href="./_index.php"  data-en>Videos</a>
-  </div>
-  <span>© 2026 Pablo Ortiz Taboada · elper.es · Proyecto personal sin ánimo de lucro</span>
-</footer>
+    <!-- ── Play · Stop · Bucle ── -->
+    <!-- ▶ y ⏹ llevan U+FE0E (símbolo de texto, no emoji) para que tomen el color del botón -->
+    <button id="playBtn"  class="btn-transport" title="Play">▶︎</button>
+    <button id="stopBtn"  class="btn-transport" title="Stop">⏹︎</button>
+    <button id="abLoopBtn" onclick="toggleLoopAB()"
+            title="Bucle (L): repite una región hasta Stop · arrastra en la franja superior de la regla para crearla">🔁<span class="tb-txt"> Bucle</span></button>
+    <input type="number" id="bpmInput" min="20" max="400" step="1" value="120"
+           title="Tempo de reproducción"
+           style="width:50px;background:var(--c-deep);color:var(--c-text);border:1px solid var(--c-border);
+                  border-radius:4px;padding:2px 4px;font-size:12px;text-align:center;flex-shrink:0;">
 
-<!-- ═══════════════ LIGHTBOX ═══════════════ -->
-<div id="lb" onclick="closeLb()">
-  <span id="lb-close" onclick="closeLb()">✕</span>
-  <img id="lb-img" src="" alt="">
+    <div class="toolbar-sep"></div>
+
+    <!-- ── Acordes · ESP32 · Servos (el Log está dentro de la ventana de conexión) ── -->
+    <button id="chordPanelBtn" onclick="toggleChordPanel()" title="Panel de acordes">Acordes</button>
+    <button id="esp32MenuBtn" onclick="toggleEsp32Modal()" title="Configurar conexión con el ESP32">
+        ESP32
+        <span id="esp32StatusDot" style="font-size:14px;line-height:1;color:#dd4444;flex-shrink:0;margin-left:4px;">●</span>
+    </button>
+    <button id="motorEscalaBtn" onclick="toggleMotorEscalaPanel()" title="Servos: Motor Map (nota → servo, reposo, fuerza, Mute) + Escala de transposición">Servos</button>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- ── Comprimir · Interpretar · Notas ── -->
+    <button id="comprimirBtn" onclick="comprimirTabActual()"
+            title="Comprimir la partitura del tab activo a las teclas físicas del Motor Map — crea un tab nuevo con la versión comprimida (el original no se toca)">Comprimir</button>
+    <button id="interpretWeightsBtn" onclick="toggleInterpretWeights()"
+            title="Interpretar: pinta las notas por relevancia (azul=relleno → rojo=clave) y ajusta la firma expresiva. Aplica los cambios al grid desde el panel.">Interpretar</button>
+    <button id="activeNotesBtn" title="Notas activas del instrumento">Notas</button>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- ── Dibujar · Tempo · Vel. ── -->
+    <button id="drawModeBtn" onclick="toggleDrawMode()"
+            title="Modo dibujo (B): arrastrar en un hueco vacío crea una nota larga con previsualización. Sin él, arrastrar selecciona.">✏<span class="tb-txt"> Dibujar</span></button>
+    <button id="tempoEditBtn" onclick="toggleTempoEditMode()"
+            title="Activar edición del mapa de tempo: clic en la regla para añadir/editar puntos de BPM">Tempo</button>
+    <button id="velLaneBtn" onclick="toggleVelocityLane()"
+            title="Carril de velocidades bajo el grid: arrastra sobre una columna para cambiar la fuerza de sus notas · Shift+arrastrar ajusta todas a la vez">Vel.</button>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- ── Zoom ── -->
+    <span class="tb-group-label">Zoom</span>
+    <button class="btn-narrow" onclick="zoom(-1)" title="Reducir zoom">−</button>
+    <span id="zoomLabel"
+          style="display:none;font-size:10px;color:#aaa;min-width:26px;text-align:center;white-space:nowrap;flex-shrink:0;">8</span>
+    <button class="btn-narrow" onclick="zoom(+1)" title="Aumentar zoom">+</button>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- ── Copiar · Pegar · Borrar ── -->
+    <button id="copyFragBtn"   onclick="copyFragment()"    title="Copiar las notas seleccionadas o, si no hay, la región del bucle">Copiar</button>
+    <button id="pasteFragBtn"  onclick="pasteFragment()"   title="Pegar en el playhead (Ctrl+V). Las notas pegadas quedan seleccionadas: arrástralas o usa las flechas (←→ pasos · ↑↓ semitonos · Shift+↑↓ octava) para recolocarlas.">Pegar</button>
+    <button id="deleteFragBtn" onclick="deleteFragment()"   title="Eliminar las notas seleccionadas o, si no hay, la región del bucle (desplazando lo que va detrás)">Borrar</button>
+
+    <!-- inputs ocultos, siguen existiendo para que ws-connector.js/_connectEsp32 los lean -->
+    <select id="connModeSelect" style="display:none;">
+        <option value="wifi">WiFi</option>
+        <option value="serial">Serie</option>
+    </select>
+
+
 </div>
 
+<!-- ── Buffer de streaming: esquina inferior derecha ── -->
+<div id="statusBar" style="position:fixed;bottom:8px;right:12px;text-align:right;
+     pointer-events:none;z-index:9000;line-height:1.5;">
+    <span id="streamingBuffer" style="font-size:11px;font-family:monospace;display:none;"></span>
+</div>
+
+<!-- ══ Modal ESP32 — conexión ══ -->
+<div id="esp32Modal" style="display:none;position:fixed;inset:0;background:#00000099;
+     z-index:99999;align-items:center;justify-content:center;" onclick="if(event.target===this)toggleEsp32Modal(false)">
+    <div class="esp32-box">
+
+        <!-- Header -->
+        <div class="esp32-head">
+            <span class="esp32-head-title">Conexión ESP32</span>
+            <button class="esp32-close" onclick="toggleEsp32Modal(false)">✕</button>
+        </div>
+
+        <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+
+            <!-- Requisitos: firmware + placa(s) PCA9685 y conexionado (pines de Esp32.2.ino) -->
+            <div class="esp32-req">
+                <div class="esp32-req-title">Antes de conectar</div>
+                <ol>
+                    <li>Instala el firmware en el ESP32:
+                        <a href="https://github.com/portab76/aTambor/tree/main/Esp32.2" target="_blank" rel="noopener">firmware Esp32.2 en GitHub ↗</a>
+                        (sin él, la app no puede conectarse).</li>
+                    <li>Necesitas al menos una placa <strong>PCA9685</strong> (controlador de 16 servos por I²C).</li>
+                    <li>Imprime en 3D las piezas del robot:
+                        <a href="https://www.printables.com/model/1658534-piano-robot-synchronized-servo-motion-for-midi-pla" target="_blank" rel="noopener">modelo en Printables ↗</a>
+                        (soportes de servos y mecánica).</li>
+                    <li><strong>Servos de posición de 180º</strong> (no de rotación continua; control PWM estándar de 50 Hz). Uno por tecla, hasta 16 por cada PCA9685.</li>
+                </ol>
+                <details>
+                    <summary>Conexionado (pines del ESP32)</summary>
+                    <table>
+                        <tr><th>Señal</th><th>GPIO del ESP32</th></tr>
+                        <tr><td>PCA9685 n.º 1 — SDA / SCL</td><td>21 / 22</td></tr>
+                        <tr><td>PCA9685 n.º 2 — SDA / SCL <span>(opcional)</span></td><td>16 / 17</td></tr>
+                        <tr><td>Tira LED WS2812B — datos <span>(opcional)</span></td><td>5</td></tr>
+                    </table>
+                    <ul>
+                        <li>Cada PCA9685 con su dirección por defecto <code>0x40</code> (sin soldar puentes): 16 servos por placa, hasta 32 con dos.</li>
+                        <li>VCC de la PCA9685 al <strong>3V3</strong> del ESP32 y <strong>GND común</strong> entre ESP32, PCA9685 y fuente.</li>
+                        <li>Los servos se alimentan con una fuente aparte de 5–6 V en el borne <strong>V+</strong> de la PCA9685, nunca desde el ESP32.</li>
+                        <li>VCC de la WS2812B al <strong>5V</strong> del ESP32 y <strong>GND común</strong> con el ESP32.</li>
+                    </ul>
+                </details>
+            </div>
+
+            <!-- Modo de conexión: dos checkboxes excluyentes -->
+            <div style="display:flex;gap:16px;">
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+                    <input type="checkbox" id="connModeWifiCheck" checked
+                           onchange="_onConnModeCheckChange('wifi')" style="accent-color:#7a7aff;">
+                    WiFi
+                </label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;">
+                    <input type="checkbox" id="connModeSerialCheck"
+                           onchange="_onConnModeCheckChange('serial')" style="accent-color:#7a7aff;">
+                    Serie (USB)
+                </label>
+            </div>
+
+            <!-- IP (solo modo WiFi) -->
+            <label id="esp32IpLabel" style="display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--c-text3);">
+                IP del ESP32 <span style="opacity:.6;">(AP propio: 192.168.4.1)</span>
+                <input id="esp32IpInput" value="192.168.4.1"
+                       style="background:var(--c-deep);color:var(--c-text2);border:1px solid var(--c-border3);
+                              border-radius:4px;padding:5px 8px;font-size:12px;">
+            </label>
+
+            <!-- Conectar -->
+            <button id="connectBtn" onclick="_connectEsp32()" title="Conectar con ESP32"
+                    style="padding:7px;font-size:12px;">Conectar</button>
+
+            <!-- Estado en vivo: conectando / reintentos / error -->
+            <div class="esp32-status">
+                <span id="esp32StatusDot2" style="font-size:13px;line-height:1;color:#dd4444;flex-shrink:0;">●</span>
+                <span id="esp32StatusLabel">Desconectado</span>
+            </div>
+
+            <button id="esp32RetryBtn" onclick="retryWebSocket()" title="Reintentar la conexión con el ESP32"
+                    style="display:none;">↻ Reintentar</button>
+
+            <!-- Log detallado (ventana aparte con los mensajes del ESP32 y envío de comandos) -->
+            <button id="esp32LogBtn" onclick="openEsp32LogWindow()" title="Ver log detallado de la conexión ESP32 y enviar comandos"
+                    style="padding:7px;font-size:12px;">📋 Log</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══ Modal de Ayuda ══ -->
+<div id="helpModal" style="display:none;position:fixed;inset:0;background:#00000099;
+     z-index:99999;align-items:center;justify-content:center;">
+    <div style="background:#1e1e32;border:1px solid #5a5aaa;border-radius:10px;
+                width:700px;max-width:96vw;max-height:88vh;overflow-y:auto;
+                font-family:'Segoe UI',sans-serif;font-size:13px;color:#ddd;
+                box-shadow:0 12px 40px #00000099;">
+
+        <!-- Header sticky -->
+        <div style="display:flex;align-items:center;justify-content:space-between;
+                    padding:14px 18px;background:#2a2a48;border-radius:10px 10px 0 0;
+                    border-bottom:1px solid #3a3a5a;position:sticky;top:0;z-index:1;">
+            <div>
+                <span style="font-size:16px;font-weight:bold;color:#fff">midiGrid — Referencia completa</span>
+                <span style="font-size:10px;color:#6666aa;margin-left:10px;">Biblioteca MIDI · Bucle · Edición con ratón · F1 abre esta ayuda</span>
+            </div>
+            <button onclick="closeHelpModal()"
+                    style="background:none;border:none;color:#888;font-size:18px;
+                           cursor:pointer;padding:2px 8px;border-radius:4px;flex-shrink:0;"
+                    onmouseover="this.style.background='#aa3333';this.style.color='#fff'"
+                    onmouseout="this.style.background='none';this.style.color='#888'">✕</button>
+        </div>
+
+        <!-- Contenido -->
+        <div style="color:var(--c-text2);padding:16px 18px;display:flex;flex-direction:column;gap:14px;">
+
+            <!-- ══ ATAJOS DE TECLADO ══ -->
+            <div class="help-section">
+                <div class="help-title">⌨ Atajos de teclado</div>
+                <table class="help-table">
+                    <thead>
+                        <tr>
+                            <th style="color:var(--c-label);font-size:10px;text-align:left;padding:4px 4px 6px;border-bottom:1px solid var(--c-border);">Atajo</th>
+                            <th style="color:var(--c-label);font-size:10px;text-align:left;padding:4px 4px 6px;border-bottom:1px solid var(--c-border);">Acción</th>
+                        </tr>
+                    </thead>
+                    <tr><td class="help-key" colspan="2" style="background:transparent;color:var(--c-label);font-size:9px;letter-spacing:.5px;padding-top:8px;">EDICIÓN</td></tr>
+                    <tr><td class="help-key">Ctrl + Z</td><td>Deshacer (50 pasos por tab, historial independiente)</td></tr>
+                    <tr><td class="help-key">Ctrl + Y &nbsp;/&nbsp; Ctrl+Shift+Z</td><td>Rehacer</td></tr>
+                    <tr><td class="help-key">Ctrl + C</td><td>Copiar las notas seleccionadas al portapapeles (compartido entre tabs)</td></tr>
+                    <tr><td class="help-key">Ctrl + V</td><td>Pegar en el cursor de reproducción · las notas pegadas quedan seleccionadas, listas para recolocarlas</td></tr>
+                    <tr><td class="help-key">Supr / Retroceso</td><td>Borrar las notas seleccionadas (deshacible)</td></tr>
+                    <tr><td class="help-key">← / →</td><td>Mover la selección ±1 paso</td></tr>
+                    <tr><td class="help-key">↑ / ↓</td><td>Mover la selección ±1 semitono (↑ = más agudo) · con Shift, ±1 octava</td></tr>
+                    <tr><td class="help-key">Escape</td><td>Deseleccionar · segunda pulsación cierra esta ayuda</td></tr>
+                    <tr><td class="help-key" colspan="2" style="background:transparent;color:var(--c-label);font-size:9px;letter-spacing:.5px;padding-top:8px;">HERRAMIENTAS</td></tr>
+                    <tr><td class="help-key">B</td><td>Modo dibujo (✏): arrastrar en vacío crea notas largas</td></tr>
+                    <tr><td class="help-key">L</td><td>Encender / apagar el bucle (🔁)</td></tr>
+                    <tr><td class="help-key">Enter</td><td>Play / Stop, tras pulsar en la regla, el minimapa o el grid (al pulsar en otro sitio deja de hacerlo) · con el bucle activo, toca la región del bucle</td></tr>
+                    <tr><td class="help-key">Ctrl + L</td><td>Bucle sobre las notas seleccionadas</td></tr>
+                    <tr><td class="help-key">F1</td><td>Abrir esta ayuda (también en el menú → ❓ Ayuda)</td></tr>
+                    <tr><td class="help-key">Letras con el panel Servos abierto</td><td>Tocan los motores con tecla asignada · por eso B y L no actúan mientras el panel Servos está abierto</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ RATÓN ══ -->
+            <div class="help-section">
+                <div class="help-title">🖱 Ratón en el grid</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Clic</td><td>Añadir nota (1 cuadro, velocity 40) / quitarla · con selección activa, solo deselecciona</td></tr>
+                    <tr><td class="help-key">Arrastrar en vacío</td><td>Selección por rectángulo (borde azul en las notas)</td></tr>
+                    <tr><td class="help-key">Shift + arrastrar</td><td>Añadir las notas del rectángulo a la selección actual</td></tr>
+                    <tr><td class="help-key">Shift + clic en nota</td><td>Añadir / quitar esa nota de la selección</td></tr>
+                    <tr><td class="help-key">Arrastrar una nota</td><td>Moverla (pasos y semitonos); si forma parte de la selección, se mueve <strong>toda</strong> · previsualización en vivo · el grid se amplía a la derecha si hace falta · las colisiones se sobrescriben</td></tr>
+                    <tr><td class="help-key">Borde de la nota ↔</td><td>Arrastrar para cambiar su duración (etiqueta con el nº de cuadros) · si la nota está seleccionada junto a otras, cambian <strong>todas</strong> en los mismos cuadros y la etiqueta muestra el cambio (+2, −1…) · ninguna baja de 1 cuadro ni pisa a su vecina</td></tr>
+                    <tr><td class="help-key">✏ Dibujar (B) + arrastrar</td><td>Crea una nota larga en un hueco vacío, con previsualización y nº de cuadros</td></tr>
+                    <tr><td class="help-key">Ctrl + clic</td><td>Editar la velocity de la nota (escala 1–100 del ESP32) · Enter aplica, Esc cancela · se limita al Vmáx de su motor</td></tr>
+                    <tr><td class="help-key">Alt + clic</td><td>Silenciar / reactivar el motor de esa nota (la nota se ve gris con raya roja)</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ REGLA ══ -->
+            <div class="help-section">
+                <div class="help-title">📏 Regla de tiempo y bucle</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Franjas de la regla</td><td>De arriba abajo: <strong>marcadores de sección</strong> · <strong>bucle</strong> (franja estrecha) · <strong>compases</strong></td></tr>
+                    <tr><td class="help-key">Clic / arrastrar en compases</td><td>Clic: mueve el cursor de reproducción a ese punto · si está sonando, sigue desde ahí · arrastrar: crea un bucle sobre el tramo arrastrado y lo activa (se ajusta a pasos; con <strong>Alt</strong>, a tiempos)</td></tr>
+                    <tr><td class="help-key">Arrastrar en la franja de bucle</td><td>En vacío: crea la región · sobre la región: la mueve · en sus bordes (↔): la alarga o acorta · se ajusta a pasos (con <strong>Alt</strong>, a tiempos)</td></tr>
+                    <tr><td class="help-key">Clic / doble clic en la región</td><td>Clic: enciende o apaga el bucle (verde = activo, gris = apagado) · doble clic: quita la región</td></tr>
+                    <tr><td class="help-key">🔁 Bucle / L</td><td>Interruptor junto a Play/Stop: repite la región hasta Stop, también en el piano · la región se conserva al apagarlo · sin región, crea 1 compás desde el cursor</td></tr>
+                    <tr><td class="help-key">Ctrl + L</td><td>Región del bucle sobre las notas seleccionadas (redondeada a tiempos) y la activa</td></tr>
+                    <tr><td class="help-key">Shift + clic en la regla</td><td>Crea el bucle desde el cursor de reproducción hasta ese punto (hacia delante o hacia atrás) y lo activa · se ajusta a pasos (con <strong>Alt</strong>, a tiempos)</td></tr>
+                    <tr><td class="help-key">Alt + clic en la regla</td><td>Añadir (o renombrar) un marcador de sección: Intro, Verso, Estribillo… · clic derecho sobre él lo borra</td></tr>
+                    <tr><td class="help-key">♩ Tempo</td><td>Modo de edición del tempo: clic en la regla añade o edita un punto de BPM · arrastrar lo mueve · clic derecho lo borra</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ ARCHIVO E IMPORTACIÓN ══ -->
+            <div class="help-section">
+                <div class="help-title">Archivo e importación</div>
+                <table class="help-table">
+                    <tr><td class="help-key">📄 Nuevo</td><td>Grid vacío con las 6 octavas (C1–B6) · eliges nº de compases (1–16) y BPM inicial</td></tr>
+                    <tr><td class="help-key">🎵 Abrir (.mid)</td><td>Añadir uno o varios .mid / .midi a la <strong>biblioteca</strong> · también arrastrándolos a la ventana · no abre ningún canal: elígelos en el panel</td></tr>
+                    <tr><td class="help-key">🎼 Cargar MML</td><td>Importar partitura en Music Macro Language (texto) · se añade a la biblioteca con una pista por canal</td></tr>
+                    <tr><td class="help-key">⬇ Export .mid</td><td><strong>Exportar a MIDI estándar</strong> (Tipo 1, compatible con Ableton, Logic, MuseScore, Cubase…) · incluye mapa de tempo y transposición activa · pide nombre (sufijo <code>_motores</code> en tabs 🤖, si no <code>_export</code>)</td></tr>
+                    <tr><td class="help-key">💾 Guardar (.json)</td><td>Proyecto completo: notas, análisis armónico, tempo, marcadores y región del bucle · pide nombre (Enter confirma, Esc cancela)</td></tr>
+                    <tr><td class="help-key">📂 Cargar (.json)</td><td>Abrir un proyecto guardado (los antiguos se adaptan solos: agudos arriba, sin bucle)</td></tr>
+                    <tr><td class="help-key">🕐 Proyectos recientes</td><td>Los últimos 10 proyectos .json, con el tiempo desde la última vez (los MIDI se guardan en la biblioteca)</td></tr>
+                    <tr><td class="help-key">☀️ / 🌙 Tema</td><td>Alternar tema claro / oscuro — se guarda entre sesiones; todos los paneles lo siguen</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ BIBLIOTECA MIDI ══ -->
+            <div class="help-section">
+                <div class="help-title">🎼 Biblioteca MIDI</div>
+                <table class="help-table">
+                    <tr><td class="help-key">🎼 Biblioteca</td><td>Panel lateral con los MIDI cargados (se guardan en el navegador) y sus canales con notas · ocupa toda la altura bajo la barra, empuja el grid y puede quedarse abierto (en el móvil se cierra solo al abrir una pista) · al recargar, los archivos aparecen plegados (▸)</td></tr>
+                    <tr><td class="help-key">Canciones de ejemplo</td><td>Si la biblioteca está vacía (primera visita, ventana de incógnito o tras borrarlo todo), al cargar la página se añaden las canciones de <code>elper.es/midi/</code> · necesita conexión a internet</td></tr>
+                    <tr><td class="help-key">＋ Añadir MIDI</td><td>Añade uno o varios .mid · también arrastrándolos a la ventana · un archivo repetido no se duplica</td></tr>
+                    <tr><td class="help-key">Clic en el nombre del archivo</td><td>Cambiar el nombre con el que aparece · <strong>Enter</strong> guarda, Esc o clic fuera cancela · el archivo del disco no se toca</td></tr>
+                    <tr><td class="help-key">Miniatura</td><td>Bajo cada canal: sus notas con el color de octava y la fuerza que tendrán en el grid · agudos arriba, graves abajo · mismo tiempo para todos los canales del archivo (se alinean)</td></tr>
+                    <tr><td class="help-key">Clic en un canal</td><td>Abre el canal en un <strong>tab nuevo</strong>, <strong>sin silencios</strong> (como suena con ▶: se quita el silencio inicial y los de más de 2 s se dejan en 0,5 s), con las 6 octavas (C1–B6) y el zoom mínimo · el tab solo guarda ese canal, no el archivo entero · si ya tiene tab abierto, vuelve a él</td></tr>
+                    <tr><td class="help-key">Shift + clic en un canal</td><td>Lo abre <strong>con sus silencios originales</strong>, tal como está en el archivo · también con varias pistas marcadas y con <em>Abrir combinados</em> · se guarda en un tab distinto del de sin silencios</td></tr>
+                    <tr><td class="help-key">▶ (en un canal)</td><td>Escuchar el canal por el altavoz sin abrirlo · no envía nada al ESP32 · salta el silencio inicial y acorta los de más de 2 s a 0,5 s · se para con ⏹, al escuchar otro o al dar Play</td></tr>
+                    <tr><td class="help-key">Línea roja de avance</td><td>Mientras se escucha, avanza sobre la miniatura · arrástrala (cursor ↔) para saltar a otro punto: al soltar sigue desde ahí</td></tr>
+                    <tr><td class="help-key">☑ + ▶</td><td>Si el canal está marcado junto con otros, suenan <strong>todas</strong> las pistas marcadas a la vez · los silencios solo se saltan cuando no suena ninguna</td></tr>
+                    <tr><td class="help-key">☑ + Abrir combinados</td><td>Marca varios canales, incluso de archivos distintos, y ábrelos juntos en un solo tab, sin silencios (compás del primero marcado · si los tempos difieren, usa el más lento y avisa)</td></tr>
+                    <tr><td class="help-key">☑ + clic en el nombre</td><td>Abre las pistas marcadas juntas y <strong>sin silencios</strong>, como suenan con ▶: se quita el silencio inicial y los de más de 2 s se dejan en 0,5 s · con Shift, con silencios</td></tr>
+                    <tr><td class="help-key">🗑 (en un archivo)</td><td>Quita el archivo de la biblioteca · los tabs ya abiertos no se cierran</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ TABS ══ -->
+            <div class="help-section">
+                <div class="help-title">Tabs (multi-documento)</div>
+                <table class="help-table">
+                    <tr><td class="help-key">＋ (barra de tabs)</td><td>Tab nuevo: cada uno es independiente, con su grid, historial de deshacer, bucle y análisis armónico</td></tr>
+                    <tr><td class="help-key">Clic en un tab</td><td>Cambiar de tab — su estado se guarda solo · si estaba sonando, sigue sonando el tab nuevo (si tiene notas)</td></tr>
+                    <tr><td class="help-key">✕ (en un tab)</td><td>Cerrar el tab (pide confirmación si tiene cambios sin guardar) · el último tab no se puede cerrar</td></tr>
+                    <tr><td class="help-key">● (en un tab)</td><td>Cambios sin guardar</td></tr>
+                    <tr><td class="help-key">Ratón sobre un tab</td><td>Muestra de qué archivo y canal de la biblioteca viene</td></tr>
+                    <tr><td class="help-key">ℹ Info</td><td>Cada tab tiene su propio Info: archivo y canal (en un combinado, todos los que lo forman), silencios quitados, PPQN, compás y análisis armónico</td></tr>
+                    <tr><td class="help-key">Portapapeles</td><td>Lo copiado se comparte entre tabs: permite llevar fragmentos de un tab a otro</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ PIANO ROLL ══ -->
+            <div class="help-section">
+                <div class="help-title">Piano roll</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Filas</td><td>Las 6 octavas del piano (C1–B6), <strong>agudos arriba y graves abajo</strong> · solo se amplía si una pista tiene notas fuera de ese rango</td></tr>
+                    <tr><td class="help-key">Colores</td><td>Cada octava con su color (C1 rojo · C2 naranja · C3 amarillo · C4 verde · C5 azul · C6 violeta) · más oscuro = nota más suave</td></tr>
+                    <tr><td class="help-key">Columna de notas</td><td>Nombre de cada fila y su motor (<code>m:N</code>) · <strong>clic y mantener</strong>: suena la nota y golpea su motor, respetando Mute y Vmín–Vmáx · arrastrar ↑↓ para deslizarse entre notas</td></tr>
+                    <tr><td class="help-key">− Zoom +</td><td>Acerca / aleja el grid (ancho de 8 a 80 px por paso y alto de fila) · las pistas de la biblioteca se abren con el zoom mínimo · en canciones muy largas el máximo se limita para que el grid se dibuje entero</td></tr>
+                    <tr><td class="help-key">Minimapa</td><td>Vista general de toda la canción encima de la regla · clic para desplazarte</td></tr>
+                    <tr><td class="help-key">Nota silenciada</td><td>Gris con raya roja: su motor está en Mute (no suena ni golpea)</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ TRANSPORTE ══ -->
+            <div class="help-section">
+                <div class="help-title">Transporte y tempo</div>
+                <table class="help-table">
+                    <tr><td class="help-key">▶ Play</td><td>Reproduce desde el cursor · con el bucle activo, desde el inicio de la región · con un ESP32 conectado, el audio espera a que confirme para arrancar a la vez</td></tr>
+                    <tr><td class="help-key">⏹ Stop</td><td>Detiene, vuelve al inicio y envía STOP al ESP32 (motores a su posición de reposo)</td></tr>
+                    <tr><td class="help-key">🔁 Bucle</td><td>Ver "Regla de tiempo y bucle"</td></tr>
+                    <tr><td class="help-key">BPM</td><td>Tempo de reproducción · con ♩ Tempo se pueden poner cambios de tempo a lo largo de la canción</td></tr>
+                    <tr><td class="help-key">Menú → Compases − [n] +</td><td>Quitar / añadir N compases al final del grid</td></tr>
+                    <tr><td class="help-key">Copiar / Pegar / Borrar</td><td>Sobre las notas seleccionadas o, si no hay, sobre la región del bucle · Borrar con región desplaza el resto hacia la izquierda</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ HERRAMIENTAS ══ -->
+            <div class="help-section">
+                <div class="help-title">Paneles y herramientas</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Notas</td><td>Panel flotante con las notas del grid agrupadas por octava · nº de motor editable · clic en una ficha: suena y golpea su motor, respetando Mute y Vmín–Vmáx</td></tr>
+                    <tr><td class="help-key">Acordes</td><td>Panel de acordes del grid (ver "Análisis armónico")</td></tr>
+                    <tr><td class="help-key">Vel.</td><td>Muestra / oculta el carril de velocidades bajo el grid · arrastrar sobre una columna cambia la fuerza de sus notas · Shift + arrastrar escala todas manteniendo sus diferencias · con un acorde seleccionado solo afecta a sus notas · nunca supera el Vmáx de cada motor</td></tr>
+                    <tr><td class="help-key">Interpretar</td><td>Colorea las notas por relevancia (azul = relleno → rojo = clave) y ajusta la expresión · los cambios se aplican desde su panel</td></tr>
+                    <tr><td class="help-key">🤖 Comprimir</td><td>Comprime la partitura del <strong>tab activo</strong> (con tus ediciones) a las teclas físicas del Motor Map y abre el resultado en un <strong>tab nuevo 🤖</strong> — el original no se toca · exporta con sufijo <code>_motores.mid</code></td></tr>
+                    <tr><td class="help-key">Servos</td><td>Panel Motor Map + Escala · tabla nota → motor con posición de reposo (HomePWM), <strong>Vmín / Vmáx</strong> (rango de fuerza de cada motor), Mute y tecla asignada · mini teclado (clic en una tecla = golpe de prueba) · con la escala desplazada, la tabla y el mini teclado muestran y hacen sonar la nota que toca cada servo (la de fábrica en pequeño: ‹A1›) · las teclas suenan por su propio canal, sin cortar la reproducción · todos los golpes de prueba respetan Mute y Vmín–Vmáx · exportar / importar JSON</td></tr>
+                    <tr><td class="help-key">Escala (transposición)</td><td>Desplaza ±24 semitonos qué motor toca cada nota · compartido entre tabs · los LEDs del ESP32 se actualizan al momento y los motores en el siguiente Play · botones −12 / −1 / +1 / +12 y ↺ · "Solo motores": el altavoz solo toca las notas que tienen motor</td></tr>
+                    <tr><td class="help-key">Menú → Avance LED</td><td>El LED de la tecla se enciende N ms antes del golpe (efecto Synthesia) · los LEDs usan el color de cada nota en el grid</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ ANÁLISIS ARMÓNICO ══ -->
+            <div class="help-section">
+                <div class="help-title">Análisis armónico — fila de acordes</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Tonalidad</td><td>Detectada automáticamente (correlación Krumhansl-Kessler, 24 tonalidades) al abrir una pista y tras editar</td></tr>
+                    <tr><td class="help-key">Vista (bajo ℹ Info)</td><td><strong>pasos</strong>: un bloque por cada cambio de notas · <strong>acordes</strong>: fusionados por negra · <strong>frases</strong>: por cadencias (V→I, IV→I, ii→V→I…) · <strong>respira</strong>: zonas de baja energía</td></tr>
+                    <tr><td class="help-key">Clic en un bloque</td><td>Marca sus notas en el grid, lleva el cursor ahí y abre el panel de acordes en ese acorde</td></tr>
+                    <tr><td class="help-key">Panel: « / »</td><td>Retrocede / avanza un segmento (acorde, frase… según el selector de vista) y lo toca · si algo suena, lo corta y toca el nuevo</td></tr>
+                    <tr><td class="help-key">Panel: ▶ Tocar</td><td>Toca el segmento actual (altavoz y piano)</td></tr>
+                    <tr><td class="help-key">Panel: Repetir</td><td>Marcado: «, ▶ Tocar y » repiten el segmento en bucle hasta Stop · sin marcar: lo tocan una vez · se recuerda al recargar</td></tr>
+                    <tr><td class="help-key">Panel: ▶▶ Auto</td><td>Avance automático por lotes de acordes, sin parar · el ESP32 recibe cada lote al terminar el anterior</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ ESP32 ══ -->
+            <div class="help-section">
+                <div class="help-title">ESP32 — conexión y protocolo</div>
+                <table class="help-table">
+                    <tr><td class="help-key">ESP32 (botón)</td><td>Configurar la conexión · ● verde = conectado · rojo = desconectado · naranja = conectando</td></tr>
+                    <tr><td class="help-key">WiFi (WebSocket)</td><td>ws://IP:81 · reconexión automática · el ESP32 debe estar en la misma red local</td></tr>
+                    <tr><td class="help-key">Serie (USB)</td><td>Web Serial a 115200 baudios · solo Chrome / Edge · no necesita WiFi</td></tr>
+                    <tr><td class="help-key">Play + ESP32</td><td>La secuencia se envía en bloques ≤ 8 KB; el audio espera la confirmación del ESP32 para arrancar a la vez</td></tr>
+                    <tr><td class="help-key">Bucle + ESP32</td><td>La región se envía una sola vez terminada en <code>r;</code>: el firmware la repite de forma nativa, sin huecos ni reenvíos, hasta STOP · cambiar la región mientras suena la reenvía (breve corte solo en ese momento)</td></tr>
+                    <tr><td class="help-key">Sincronía</td><td>El firmware envía un pulso por paso y el cursor se corrige con él · fuera del bucle, marcadores por compás corrigen el desfase de los motores</td></tr>
+                    <tr><td class="help-key">Protocolo</td><td><code>m N</code> motor · <code>o PWM</code> reposo · <code>t MS</code> espera · <code>v VEL</code> fuerza · <code>p;</code> tocar una vez · <code>r;</code> repetir · golpe 80 ms + retracción 150 ms</td></tr>
+                    <tr><td class="help-key">📋 Log</td><td>En la ventana ESP32: abre otra ventana con los mensajes del ESP32 en tiempo real y un campo para enviarle comandos</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ AUDIO ══ -->
+            <div class="help-section">
+                <div class="help-title">Audio del navegador</div>
+                <table class="help-table">
+                    <tr><td class="help-key">Programación con anticipación</td><td>Las notas se programan 100 ms por delante con el reloj de audio — ritmo preciso incluso a tempos altos</td></tr>
+                    <tr><td class="help-key">Sonido</td><td>Piano (soundfont General MIDI de MIDI.js)</td></tr>
+                    <tr><td class="help-key">Tempo variable</td><td>Los cambios de tempo (♩ Tempo) se aplican sobre la marcha</td></tr>
+                </table>
+            </div>
+
+            <!-- ══ FORMATO MML ══ -->
+            <div class="help-section">
+                <div class="help-title">Formato MML (Music Macro Language)</div>
+                <table class="help-table">
+                    <tr><td class="help-key">MML@ …</td><td>Prefijo opcional · las pistas se separan con <strong>coma</strong> (<code>,</code>) — cada pista va a su propio canal</td></tr>
+                    <tr><td class="help-key">t120</td><td>Tempo en BPM</td></tr>
+                    <tr><td class="help-key">v100</td><td>Velocity (0–127)</td></tr>
+                    <tr><td class="help-key">o4</td><td>Octava (0–9)</td></tr>
+                    <tr><td class="help-key">l4</td><td>Duración por defecto: 1 redonda · 2 blanca · 4 negra · 8 corchea · 16 semicorchea</td></tr>
+                    <tr><td class="help-key">c d e f g a b</td><td>Notas · + o # sostenido · - bemol · número = duración · . puntillo</td></tr>
+                    <tr><td class="help-key">&lt; &gt;</td><td>Bajar / subir una octava</td></tr>
+                    <tr><td class="help-key">r</td><td>Silencio</td></tr>
+                    <tr><td class="help-key">&amp;</td><td>Ligadura: alarga la nota anterior</td></tr>
+                </table>
+            </div>
+
+        </div><!-- /contenido -->
+
+    </div><!-- /modal-inner -->
+</div><!-- /helpModal -->
+
+
+<!-- ── Modal: nombre de archivo (Guardar / Exportar MIDI) ── -->
+<div id="fileNameModal" style="display:none;position:fixed;inset:0;background:#00000099;
+     z-index:100000;align-items:center;justify-content:center;">
+    <div style="background:#1e1e32;border:1px solid #5a5aaa;border-radius:10px;
+                width:420px;max-width:94vw;font-family:'Segoe UI',sans-serif;
+                color:#ddeeff;box-shadow:0 12px 40px #00000099;overflow:hidden;">
+        <!-- Header -->
+        <div style="display:flex;align-items:center;justify-content:space-between;
+                    padding:12px 16px;background:#2a2a48;border-bottom:1px solid #3a3a5a;">
+            <span id="fileNameModalTitle" style="font-size:15px;font-weight:bold;color:#fff;">Guardar archivo</span>
+            <button onclick="closeFileNameModal()"
+                    style="background:none;border:none;color:#888;font-size:18px;cursor:pointer;
+                           padding:2px 8px;border-radius:4px;"
+                    onmouseover="this.style.background='#aa3333';this.style.color='#fff'"
+                    onmouseout="this.style.background='none';this.style.color='#888'">✕</button>
+        </div>
+        <!-- Cuerpo -->
+        <div style="padding:18px 16px;display:flex;flex-direction:column;gap:14px;">
+            <label for="fileNameInput" style="font-size:12px;color:#9999cc;">Nombre del archivo</label>
+            <div style="display:flex;align-items:center;gap:6px;">
+                <input type="text" id="fileNameInput" autocomplete="off" spellcheck="false"
+                       style="flex:1;background:#0e0e1e;color:#ddeeff;border:1px solid #3a3a5a;
+                              border-radius:5px;padding:7px 9px;font-size:14px;">
+                <span id="fileNameExt" style="font-size:13px;color:#7777aa;white-space:nowrap;">.json</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                <button onclick="closeFileNameModal()"
+                        style="background:#2a2a44;color:#bbccdd;border:1px solid #3a3a5a;
+                               border-radius:5px;padding:7px 16px;font-size:13px;cursor:pointer;">Cancelar</button>
+                <button id="fileNameConfirmBtn"
+                        style="background:#336633;color:#ddffdd;border:1px solid #4a8a4a;
+                               border-radius:5px;padding:7px 18px;font-size:13px;cursor:pointer;font-weight:bold;">Guardar</button>
+            </div>
+        </div>
+    </div>
+</div><!-- /fileNameModal -->
+
+
+<style>
+/* ── Tab bar ── */
+#tabBar {
+    display: flex;
+    align-items: stretch;
+    background: var(--c-tab-bar);
+    border-bottom: 1px solid var(--c-border2);
+    flex-shrink: 0;
+    min-height: 28px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+#tabBar::-webkit-scrollbar { display: none; }
+#tabList {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    padding: 3px 4px 0;
+    flex: 1;
+}
+.tab-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--c-tab);
+    border: 1px solid var(--c-border2);
+    border-bottom: none;
+    border-radius: 4px 4px 0 0;
+    padding: 3px 8px 4px;
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--c-tab-text);
+    max-width: 180px;
+    min-width: 80px;
+    flex-shrink: 0;
+    transition: background .12s, color .12s;
+}
+.tab-item:hover { background: var(--c-control); color: var(--c-text2); }
+.tab-item.tab-active {
+    background: var(--c-tab-active);
+    border-color: var(--c-tab-border);
+    color: var(--c-text2);
+    border-bottom-color: var(--c-tab-active);
+}
+.tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    user-select: none;
+}
+.tab-close {
+    font-size: 9px;
+    color: #444;
+    cursor: pointer;
+    padding: 1px 3px;
+    border-radius: 3px;
+    flex-shrink: 0;
+    line-height: 1;
+}
+.tab-close:hover { color: #ff6666; background: #3a1a1a; }
+#tabNewBtn {
+    background: none;
+    border: none;
+    color: #4a4a7a;
+    font-size: 16px;
+    cursor: pointer;
+    padding: 0 10px;
+    align-self: center;
+    line-height: 1;
+    flex-shrink: 0;
+}
+#tabNewBtn:hover { color: #8888cc; }
+
+#newGridPanel, #transposePanel {
+    background:var(--c-panel);border:1px solid var(--c-border);border-radius:5px;
+    padding:8px 10px;flex-shrink:0;
+}
+.tp-quick-btn {
+    background:var(--c-control);color:var(--c-text2);border:1px solid var(--c-border3);
+    border-radius:4px;padding:4px 10px;cursor:pointer;font-size:13px;
+}
+.tp-quick-btn:hover { background:var(--c-control-h); }
+.help-section { background:var(--c-panel);border-radius:6px;padding:10px 12px; }
+.help-title   { font-size:11px;text-transform:uppercase;letter-spacing:.6px;
+                color:var(--c-label);margin-bottom:8px;font-weight:bold; }
+.help-table   { width:100%;border-collapse:collapse; }
+.help-table tr { border-bottom:1px solid var(--c-border2); }
+.help-table tr:last-child { border-bottom:none; }
+.help-table td { padding:5px 4px;vertical-align:middle;color:var(--c-text2); }
+.help-key     { font-family:monospace;background:var(--c-deep);border:1px solid var(--c-border);
+                border-radius:4px;padding:2px 7px;white-space:nowrap;
+                color:var(--c-text);font-size:12px;width:1%;padding-right:12px; }
+
+/* ── Menú desplegable PianoRoll ── */
+.menu-btn {
+    background:var(--c-panel);border:1px solid var(--c-border);color:var(--c-text2);
+    border-radius:4px;padding:5px 8px;font-size:11px;cursor:pointer;
+    text-align:left;transition:background .12s, color .12s;white-space:nowrap;
+}
+.menu-btn:hover:not(:disabled) { background:var(--c-control-h);color:var(--c-text); }
+.menu-btn:disabled { opacity:.38;cursor:default; }
+.iw-desc {
+    font-size:9px;color:var(--c-text3);line-height:1.35;
+    margin:0 0 8px;padding-left:2px;opacity:.85;
+}
+.iw-step {
+    font-size:11px;font-weight:700;color:var(--c-text2);
+    letter-spacing:.3px;margin:14px 0 2px;
+    border-top:1px solid var(--c-border2);padding-top:10px;
+}
+.iw-step:first-of-type { border-top:none;padding-top:0;margin-top:4px; }
+.iw-guide {
+    font-size:9px;color:var(--c-text3);line-height:1.35;
+    margin:0 0 8px;padding-left:2px;font-style:italic;opacity:.9;
+}
+.iw-sub {
+    font-size:9px;color:var(--c-group);letter-spacing:.4px;
+    text-transform:uppercase;margin:8px 0 4px;
+}
+#interpretApplyBtn:hover { background:#ffa055; }
+
+/* ── Modal ESP32: requisitos (firmware, PCA9685, pines) ── */
+.esp32-req { background:var(--c-deep); border:1px solid var(--c-border2); border-radius:6px; padding:10px 12px; font-size:11.5px; color:var(--c-text2); line-height:1.45; }
+.esp32-req-title { font-size:10px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:var(--c-label); margin-bottom:4px; }
+.esp32-req ol, .esp32-req ul { margin:4px 0; padding-left:18px; }
+.esp32-req li { margin:3px 0; }
+.esp32-req a { color:var(--c-accent); font-weight:600; }
+.esp32-req details { margin-top:6px; }
+.esp32-req summary { cursor:pointer; color:var(--c-label); font-weight:600; }
+.esp32-req table { border-collapse:collapse; margin:6px 0; width:100%; }
+.esp32-req th, .esp32-req td { border:1px solid var(--c-border2); padding:3px 6px; text-align:left; }
+.esp32-req th { color:var(--c-label); font-weight:600; }
+.esp32-req td span { color:var(--c-text3); font-size:10px; }
+.esp32-req code { color:var(--c-motor-num); }
+
+/* ── Modal ESP32: caja, cabecera, estado (colores del tema) ── */
+.esp32-box { background:var(--c-panel); border:1px solid var(--c-border3); border-radius:10px;
+             width:420px; max-width:92vw; max-height:90vh; overflow-y:auto;
+             font-family:'Segoe UI',sans-serif; font-size:13px; color:var(--c-text2);
+             box-shadow:0 12px 40px #00000099; }
+.esp32-head { display:flex; align-items:center; justify-content:space-between; padding:12px 16px;
+              background:var(--c-toolbar); border-radius:10px 10px 0 0; border-bottom:1px solid var(--c-border); }
+.esp32-head-title { font-size:14px; font-weight:bold; color:var(--c-text); }
+.esp32-close { background:none; border:none; color:var(--c-text3); font-size:18px; cursor:pointer; padding:2px 8px; border-radius:4px; }
+.esp32-close:hover { background:#aa3333; color:#fff; }
+.esp32-status { display:flex; align-items:center; gap:8px; padding:8px 10px; background:var(--c-deep);
+                border:1px solid var(--c-border2); border-radius:6px; font-size:11px; color:var(--c-text3); }
+#esp32RetryBtn { font-size:11px; background:#5a2a2a; border-color:#aa4444; color:#ffcccc; }
+[data-theme="light"] #esp32RetryBtn { background:#f6dada; border-color:#cc6666; color:#8a1a1a; }
+/* ── Biblioteca MIDI: panel lateral que empuja el grid ── */
+#mainArea { flex: 1; display: flex; min-height: 0; }
+/* Columna a la derecha del panel: tabs arriba, grid debajo */
+#workArea { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+#workArea > .content { flex: 1; min-height: 0; }
+#libraryPanel {
+    width: 0; flex-shrink: 0; overflow: hidden;
+    background: var(--c-panel); border-right: 0 solid var(--c-border);
+    transition: width .22s ease;
+}
+#libraryPanel.open { width: 300px; border-right-width: 1px; }
+.lib-inner { width: 300px; height: 100%; display: flex; flex-direction: column; }
+.lib-header {
+    display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px;
+    background: var(--c-tab); border-bottom: 1px solid var(--c-border2); flex-shrink: 0;
+}
+.lib-title { flex: 1; font-size: 12px; font-weight: 600; color: var(--c-label); letter-spacing: .3px; }
+.lib-btn { font-size: 11px; padding: 3px 8px; height: 24px; }
+.lib-btn-accent { background: var(--c-accent-bg); border-color: var(--c-accent); color: var(--c-accent); flex: 1; }
+.lib-close { background: none; border: none; color: var(--c-tab-text); font-size: 14px; padding: 0 4px; }
+.lib-close:hover:not(:disabled) { background: none; color: #ff6666; }
+.lib-notice {
+    font-size: 11px; color: var(--c-text2); background: var(--c-control);
+    border-bottom: 1px solid var(--c-border2); padding: 6px 12px; flex-shrink: 0;
+}
+.lib-combine {
+    display: flex; gap: 6px; padding: 6px 8px; flex-shrink: 0;
+    border-bottom: 1px solid var(--c-border2); background: var(--c-deep);
+}
+.lib-combine[hidden], .lib-notice[hidden] { display: none; }
+.lib-list { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.lib-empty { margin: auto; text-align: center; color: var(--c-text3); font-size: 12px; display: flex; flex-direction: column; gap: 6px; padding: 20px; }
+.lib-empty-hint { font-size: 11px; color: var(--c-group); }
+/* flex-shrink:0 → si no caben, la lista se desplaza en vez de encoger (y recortar) los archivos */
+.lib-file { flex-shrink: 0; border: 1px solid var(--c-border2); border-radius: 6px; background: var(--c-deep); overflow: hidden; }
+.lib-file-selected { border-color: var(--c-accent); }
+.lib-flash { animation: libFlash 1.2s ease; }
+@keyframes libFlash { 0%, 40% { box-shadow: 0 0 0 2px var(--c-accent); } 100% { box-shadow: none; } }
+.lib-file-head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 2px; background: var(--c-control); }
+/* Triángulo de plegar/desplegar: ▶ plegado, gira a ▼ al desplegar */
+.lib-fold { background: none; border: none; color: var(--c-accent); padding: 0; font-size: 14px;
+            width: 28px; height: 28px; flex-shrink: 0; border-radius: 4px;
+            display: inline-flex; align-items: center; justify-content: center; }
+.lib-fold span { display: inline-block; transition: transform .15s ease; }
+.lib-fold.open span { transform: rotate(90deg); }
+.lib-fold:hover:not(:disabled) { background: var(--c-control-h); color: var(--c-accent); }
+@media (max-width: 768px) {
+    .lib-fold { width: 40px; height: 40px; font-size: 18px; }
+}
+.lib-file-info { flex: 1; min-width: 0; }
+.lib-file-name { font-size: 12px; font-weight: 600; color: var(--c-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
+.lib-file-name:hover { text-decoration: underline dotted; }
+.lib-file-rename {
+    width: 100%; box-sizing: border-box; font-size: 12px; font-weight: 600; font-family: inherit;
+    color: var(--c-text); background: var(--c-input); border: 1px solid var(--c-accent);
+    border-radius: 3px; padding: 1px 4px; outline: none;
+}
+.lib-file-meta { font-size: 10px; color: var(--c-text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-file-del { font-size: 10px; padding: 2px 6px; height: 22px; }
+.lib-ch { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 8px; border-top: 1px solid var(--c-border2); }
+.lib-ch:hover { background: var(--c-control); }
+.lib-ch-playing { background: var(--c-accent-bg); }
+.lib-ch-check { margin: 0; cursor: pointer; accent-color: var(--c-accent); }
+.lib-ch-open {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start;
+    background: none; border: none; padding: 4px 4px; text-align: left; white-space: normal;
+}
+.lib-ch-open:hover:not(:disabled) { background: none; }
+.lib-ch-open:hover .lib-ch-name { color: var(--c-accent); }
+.lib-ch-name { font-size: 11px; color: var(--c-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lib-ch-meta { font-size: 10px; color: var(--c-group); }
+.lib-ch-play { font-size: 11px; padding: 0; width: 26px; height: 22px; flex-shrink: 0; }
+/* Miniatura del canal + línea de avance de la escucha */
+.lib-ch-mini-wrap {
+    position: relative; display: block; align-self: stretch; height: 18px; margin-top: 3px;
+    background: var(--c-deep); border: 1px solid var(--c-border2); border-radius: 3px; overflow: hidden;
+}
+.lib-ch-mini { display: block; width: 100%; height: 100%; }
+/* Zona de agarre de 10 px (más fácil de coger) con la línea roja de 2 px en el centro */
+.lib-ch-cursor {
+    position: absolute; top: 0; bottom: 0; width: 10px; margin-left: -5px;
+    cursor: ew-resize; touch-action: none;
+}
+.lib-ch-cursor::after {
+    content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px;
+    background: #ff3333; box-shadow: 0 0 4px #ff3333aa;
+}
+.lib-ch-cursor:hover::after, .lib-ch-cursor-drag::after { left: 3px; width: 4px; }
+</style>
+
+<!-- toggleAppMenu / closeAppMenu / toggleMotorEscalaPanel ahora viven en js/midiGrid.js -->
+
+<!-- ══════════════ ÁREA PRINCIPAL: biblioteca | (tabs + grid) ══════════════ -->
+<!-- La biblioteca ocupa toda la altura bajo la barra de herramientas; las
+     pestañas empiezan a su derecha, encima del grid. -->
+<div id="mainArea">
+
+<!-- Panel lateral "Biblioteca MIDI" (library-panel.js). Al abrirse empuja el grid. -->
+<aside id="libraryPanel" aria-label="Biblioteca MIDI">
+    <div class="lib-inner">
+        <div class="lib-header">
+            <span class="lib-title">🎼 Biblioteca</span>
+            <button id="libAddBtn" class="lib-btn" title="Añadir archivos MIDI (también puedes arrastrarlos aquí)">＋ Añadir MIDI</button>
+            <button class="lib-close" onclick="toggleLibraryPanel(false)" title="Cerrar panel">✕</button>
+        </div>
+        <div id="libNotice" class="lib-notice" hidden></div>
+        <div id="libCombineBar" class="lib-combine" hidden>
+            <button id="libCombineBtn" class="lib-btn lib-btn-accent"
+                    title="Abrir los canales marcados juntos en una sola pestaña, sin silencios · Shift + clic: con silencios">Abrir combinados (0)</button>
+            <button id="libCombineClear" class="lib-btn" title="Desmarcar todos">✕</button>
+        </div>
+        <div id="libList" class="lib-list"></div>
+    </div>
+</aside>
+
+<!-- Columna de trabajo: barra de tabs + grid -->
+<div id="workArea">
+
+<!-- ══════════════ BARRA DE TABS ══════════════ -->
+<div id="tabBar">
+    <div id="tabList"></div>
+    <button id="tabNewBtn" onclick="tabNewWithDialog()" title="Nuevo tab">+</button>
+</div>
+
+<div class="content">
+    <!-- Log de información (oculto por defecto, toggle desde botón en chord-row) -->
+    <div class="info" id="debugInfo" style="display:none;">
+        <strong>Info MIDI:</strong> ningún archivo cargado.
+    </div>
+
+    <!-- Panel "Nuevo grid" (oculto por defecto, toggle desde botón 📄 Nuevo) -->
+    <div id="newGridPanel" style="display:none;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:#9999cc;white-space:nowrap;">Compases:</span>
+            <div style="display:flex;gap:5px;">
+                <button class="tp-quick-btn" onclick="_doLoadBlankGrid(1)">1</button>
+                <button class="tp-quick-btn" onclick="_doLoadBlankGrid(2)">2</button>
+                <button class="tp-quick-btn" onclick="_doLoadBlankGrid(4)">4</button>
+                <button class="tp-quick-btn" onclick="_doLoadBlankGrid(8)">8</button>
+                <button class="tp-quick-btn" onclick="_doLoadBlankGrid(16)">16</button>
+            </div>
+            <div style="width:1px;height:20px;background:#3a3a5a;"></div>
+            <label style="font-size:12px;color:#9999cc;">BPM</label>
+            <input type="number" id="newGridBpm" min="20" max="400" value="120"
+                   style="width:58px;background:#0e0e1e;color:#ddeeff;border:1px solid #3a3a5a;
+                          border-radius:4px;padding:3px 6px;font-size:13px;text-align:center;">
+            <span style="font-size:11px;color:#555;">— pulsa el número de compases para crear</span>
+        </div>
+    </div>
+
+    <!-- Minimap panorámico -->
+    <div class="minimap-wrapper">
+        <div class="minimap-spacer"></div>
+        <div class="minimap-area" id="minimapArea">
+            <canvas id="minimapCanvas"></canvas>
+        </div>
+    </div>
+
+    <!-- Regla de compases / tiempos (tipo DAW) -->
+    <div class="ruler-wrapper">
+        <div class="ruler-spacer"><span id="rulerTimeSigLabel">4 / 4</span></div>
+        <div class="ruler-scroll-area" id="rulerScrollArea">
+            <canvas id="timelineRulerCanvas"></canvas>
+            <div id="timelinePlayhead"></div>
+        </div>
+    </div>
+
+    <!-- Piano roll: columna de notas fija + canvas scrollable -->
+    <div class="piano-roll-wrapper">
+        <div id="notesPanelScroll" class="notes-panel-scroll">
+            <canvas id="noteLabelsCanvas" width="75"></canvas>
+        </div>
+        <div id="gridScroll" class="grid-scroll">
+            <canvas id="pianoRollCanvas" width="800" height="400"></canvas>
+        </div>
+    </div>
+
+    <!-- Carril de velocidades (oculto por defecto; se muestra con el botón Vel.) -->
+    <div class="velocity-lane-wrapper" id="velocityLaneWrapper" style="display:none;">
+        <div class="velocity-lane-spacer">VEL</div>
+        <div class="velocity-lane-scroll" id="velocityLaneScroll">
+            <canvas id="velocityLaneCanvas"></canvas>
+        </div>
+    </div>
+
+    <!-- Fila de acordes (alineada con el grid, scroll sincronizado) -->
+    <div class="chord-row-wrapper">
+        <div class="chord-row-spacer" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;">
+            <button id="infoToggleBtn"
+                onclick="(function(){
+                    const d = document.getElementById('debugInfo');
+                    const visible = d.style.display !== 'none';
+                    d.style.display = visible ? 'none' : 'block';
+                    document.getElementById('infoToggleBtn').classList.toggle('btn-active', !visible);
+                })()"
+                title="Mostrar/ocultar info MIDI"
+                style="font-size:11px;padding:2px 6px;min-width:0;width:58px;">
+                ℹ Info
+            </button>
+            <select id="viewLevelSelect" disabled
+                title="Nivel de vista del análisis armónico"
+                style="font-size:10px;background:var(--c-control);color:var(--c-text3);border:1px solid var(--c-border);
+                       border-radius:4px;padding:2px 4px;cursor:pointer;width:58px;">
+                <option value="pasos">pasos</option>
+                <option value="acordes" selected>acordes</option>
+                <option value="frases" disabled>frases</option>
+                <option value="respiración" disabled>respira</option>
+            </select>
+        </div>
+        <div id="chordRowContainer"></div>
+    </div>
+
+    <!-- Panel de acordes colapsable -->
+    <div class="chord-panel" id="chordPanel">
+        <div class="chord-panel-body">
+            <div class="chord-panel-columns">
+                <div class="chord-panel-spacer"></div>
+                <div class="chord-labels-col" id="chordLabelsCol"></div>
+                <div class="chord-panel-content" id="chordPanelContent">
+                    <div id="chordColsSlider"></div>
+                </div>
+            </div>
+            <div class="chord-panel-footer">
+                <button class="cpanel-btn" id="cpanel-prev-btn"
+                        onclick="_cpanelPrevChord()" disabled title="Retroceder un segmento y tocarlo">«</button>
+                <button class="cpanel-btn" id="cpanel-loop-btn"
+                        onclick="_cpanelPlayLoop()" disabled title="Tocar el segmento actual (una vez, o en bucle con «Repetir»)">▶<span class="cp-txt"> Tocar</span></button>
+                <button class="cpanel-btn" id="cpanel-next-btn"
+                        onclick="_cpanelNextChord()" disabled title="Avanzar un segmento y tocarlo">»</button>
+                <label class="cpanel-repeat" title="Repetir · marcado: «, ▶ Tocar y » repiten el segmento en bucle hasta Stop · sin marcar: lo tocan una vez">
+                    <input type="checkbox" id="cpanelRepeatChk"><span class="cp-icon">🔁</span><span class="cp-txt"> Repetir</span>
+                </label>
+                <button class="cpanel-btn" id="cpanel-stop-btn"
+                        onclick="stop()" title="Parar reproducción">■<span class="cp-txt"> Stop</span></button>
+                <button class="cpanel-btn cpanel-btn-auto" id="cpanel-auto-btn"
+                        onclick="_toggleAutoAdvance()" disabled title="Avance automático por lotes de acordes">▶▶<span class="cp-txt"> Auto</span></button>
+                <button class="cpanel-btn cpanel-btn-close" id="cpanel-close-btn"
+                        onclick="toggleChordPanel()" title="Ocultar el panel de acordes (también con el botón Acordes de la barra)">✕<span class="cp-txt"> Ocultar</span></button>
+            </div>
+        </div>
+    </div>
+
+
+</div><!-- /.content -->
+</div><!-- /#workArea -->
+</div><!-- /#mainArea -->
+
+<!-- ══ Panel unificado Motor Map + Escala (overlay fijo) ══ -->
+<!-- ── Panel de pesos de interpretación (Fase 5) ── -->
+<div id="interpretWeightsPanel" style="display:none;position:fixed;top:56px;right:12px;
+     z-index:1100;background:var(--c-deep);border:1px solid var(--c-border);border-radius:8px;
+     padding:12px 14px;width:280px;max-height:calc(100vh - 72px);overflow-y:auto;
+     font-family:'Segoe UI',monospace;font-size:12px;
+     color:var(--c-text2);box-shadow:0 8px 24px rgba(0,0,0,.5);">
+    <div style="display:flex;align-items:center;margin-bottom:4px;">
+        <span style="font-size:11px;color:var(--c-label);letter-spacing:.5px;text-transform:uppercase;">Firma expresiva</span>
+        <div style="flex:1;"></div>
+        <button onclick="toggleInterpretWeights()"
+                style="background:none;border:none;color:var(--c-text3);font-size:15px;cursor:pointer;padding:0 4px;line-height:1;">✕</button>
+    </div>
+
+    <div class="iw-step">PASO 1 · ¿Qué notas importan?</div>
+    <div class="iw-guide">Cuánto pesa cada criterio. Colorea el grid (azul = relleno → rojo = clave).</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Atención</span>
+        <input type="range" min="0" max="1" step="0.02" id="wHeat" oninput="onWeightSlider('heat',this)" style="flex:1;accent-color:#ff8844;">
+        <span id="wHeatVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Peso de las notas dominantes (las más oídas).</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Acorde</span>
+        <input type="range" min="0" max="1" step="0.02" id="wChord" oninput="onWeightSlider('chord',this)" style="flex:1;accent-color:#ff8844;">
+        <span id="wChordVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Peso de las notas del acorde frente a las de paso.</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Voz</span>
+        <input type="range" min="0" max="1" step="0.02" id="wVoice" oninput="onWeightSlider('voice',this)" style="flex:1;accent-color:#ff8844;">
+        <span id="wVoiceVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Peso de la melodía principal (la voz más aguda).</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Cadencia</span>
+        <input type="range" min="0" max="1" step="0.02" id="wCadence" oninput="onWeightSlider('cadence',this)" style="flex:1;accent-color:#ff8844;">
+        <span id="wCadenceVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Peso de los finales de frase y cierres (cadencias).</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Respiración</span>
+        <input type="range" min="0" max="1" step="0.02" id="wBreath" oninput="onWeightSlider('breath',this)" style="flex:1;accent-color:#ff8844;">
+        <span id="wBreathVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Peso de la primera nota tras un silencio.</div>
+
+    <div class="iw-step">PASO 2 · ¿Qué hacer con ellas?</div>
+    <div class="iw-guide">Cómo se traduce la importancia en expresión. Solo se nota al pulsar «Aplicar».</div>
+    <div class="iw-sub">Dinámica (×velocity)</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Suave</span>
+        <input type="range" min="0.3" max="1" step="0.02" id="rDynFloor" oninput="onRangeSlider('dynFloor',this)" style="flex:1;accent-color:#4488ff;">
+        <span id="rDynFloorVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Volumen del relleno. 1.0 = sin cambio; menos = más flojo.</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Fuerte</span>
+        <input type="range" min="1" max="1.6" step="0.02" id="rDynCeil" oninput="onRangeSlider('dynCeil',this)" style="flex:1;accent-color:#4488ff;">
+        <span id="rDynCeilVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Volumen de las notas clave. 1.0 = sin cambio; más = más fuerte.</div>
+
+    <div class="iw-sub">Articulación (×duración)</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Staccato</span>
+        <input type="range" min="0.3" max="1" step="0.02" id="rArtFloor" oninput="onRangeSlider('artFloor',this)" style="flex:1;accent-color:#44cc88;">
+        <span id="rArtFloorVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Duración del relleno. 1.0 = sin cambio; menos = más corto.</div>
+    <label style="display:flex;align-items:center;gap:6px;margin:3px 0;">
+        <span style="width:72px;color:var(--c-text3);">Legato</span>
+        <input type="range" min="1" max="2" step="0.02" id="rArtCeil" oninput="onRangeSlider('artCeil',this)" style="flex:1;accent-color:#44cc88;">
+        <span id="rArtCeilVal" style="width:30px;text-align:right;color:var(--c-text3);"></span>
+    </label>
+    <div class="iw-desc">Duración de las notas clave. 1.0 = sin cambio; más = más largo.</div>
+
+    <div style="display:flex;gap:6px;margin:12px 0 4px;">
+        <button id="interpretApplyBtn" onclick="applyInterpretFromPanel(this)"
+                title="Aplica la interpretación al grid: reescribe velocity y duración de cada nota según los pesos. Ctrl+Z para revertir."
+                style="flex:1;padding:7px 8px;font-size:12px;font-weight:600;
+                       border-radius:5px;border:1px solid #b5651d;background:#ff8844;color:#1a1a2e;cursor:pointer;">
+            🎵 Aplicar cambios
+        </button>
+        <button id="interpretResetBtn" onclick="resetInterpretWeights(this)"
+                title="Vuelve todos los sliders a sus valores por defecto."
+                style="flex-shrink:0;padding:7px 12px;font-size:12px;
+                       border-radius:5px;border:1px solid var(--c-border);background:var(--c-control);color:var(--c-text2);cursor:pointer;">
+            ↺ Resetear
+        </button>
+    </div>
+    <!-- ── PASO 3 · Limpiar notas por importancia ── -->
+    <div class="iw-step">PASO 3 · Limpiar partitura</div>
+    <div class="iw-guide">Borra las notas a un lado del umbral según su color. Útil tras comprimir a una octava. Ctrl+Z lo revierte.</div>
+
+    <!-- Barra de gradiente = escala del umbral (mismos colores que el grid) -->
+    <div style="height:12px;border-radius:3px;border:1px solid var(--c-border2);
+                background:linear-gradient(to right,
+                    rgb(15,30,120), rgb(10,130,140), rgb(60,200,50), rgb(255,140,0), rgb(255,30,0));"></div>
+    <!-- Slider de umbral alineado bajo la barra -->
+    <input type="range" min="0" max="1" step="0.01" id="cleanThreshold"
+           oninput="onCleanThresholdSlider(this)"
+           style="width:100%;margin:2px 0 0;accent-color:#ddd;">
+    <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--c-text3);margin:0 0 4px;">
+        <span>Relleno</span><span>Media</span><span>Clave</span>
+    </div>
+
+    <label style="display:flex;align-items:center;gap:6px;margin:4px 0;font-size:11px;color:var(--c-text3);">
+        <input type="checkbox" id="cleanInvert" onchange="onCleanInvertToggle(this)" style="accent-color:#ff8844;">
+        Invertir (borrar las notas clave en vez del relleno)
+    </label>
+
+    <div style="display:flex;gap:6px;align-items:center;margin:8px 0 2px;">
+        <button id="cleanNotesBtn" onclick="cleanNotesFromPanel(this)"
+                title="Borra del grid las notas del lado seleccionado del umbral. Ctrl+Z para revertir."
+                style="flex:1;padding:7px 8px;font-size:12px;font-weight:600;
+                       border-radius:5px;border:1px solid #6a6a8a;background:var(--c-control);color:var(--c-text2);cursor:pointer;">
+            🧹 Limpiar notas
+        </button>
+        <span id="cleanCount" style="flex-shrink:0;font-size:10px;color:var(--c-text3);width:78px;text-align:right;"></span>
+    </div>
+</div>
+
+<div id="motorEscalaPanel" style="position:fixed;top:56px;left:0;right:0;bottom:0;
+     z-index:1000;background:var(--c-deep);border-top:2px solid var(--c-border);
+     flex-direction:column;font-family:'Segoe UI',monospace;font-size:12px;color:var(--c-text2);">
+
+    <!-- Cabecera con botón cerrar -->
+    <div style="display:flex;align-items:center;background:var(--c-tab);border-bottom:1px solid var(--c-border2);
+                flex-shrink:0;height:30px;padding:0 10px;gap:10px;">
+        <span style="font-size:11px;color:var(--c-label);letter-spacing:.5px;text-transform:uppercase;">Motor Map + Escala</span>
+        <div style="flex:1;"></div>
+        <button class="me-close-btn" onclick="toggleMotorEscalaPanel()">✕</button>
+    </div>
+
+    <!-- Contenido scrollable: Escala arriba, Motor Map abajo -->
+    <div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;">
+
+        <!-- ── Sección Escala ── -->
+        <div style="flex-shrink:0;border-bottom:2px solid var(--c-border2);padding:4px 14px 6px;">
+            <div onclick="mmToggleEscala()" title="Plegar / desplegar la Escala"
+                 style="font-size:9px;color:var(--c-group);letter-spacing:1px;text-transform:uppercase;cursor:pointer;user-select:none;">
+                <span id="mmEscalaArrow">▾</span> 🎹 Escala <span id="mmEscalaSummary" style="color:var(--c-text3);"></span>
+            </div>
+            <div id="mmEscalaBody" style="overflow-x:auto;margin-top:6px;">
+                <div style="min-width:max-content;">
+                    <div style="border:1px solid var(--c-border2);border-radius:5px;background:var(--c-ruler);margin-bottom:4px;">
+                        <canvas id="transposePianoCanvas" style="display:block;"></canvas>
+                    </div>
+                    <div id="transposeRangeLabel" style="font-size:11px;color:var(--c-label);margin-bottom:4px;"></div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button class="tp-quick-btn" onclick="_tpShift(-12)">−12</button>
+                        <button class="tp-quick-btn" onclick="_tpShift(-1)">−1</button>
+                        <input type="range" id="transposeSlider" min="-24" max="24" step="1"
+                               value="0" oninput="_tpSlider(this.value)" style="flex:1;min-width:120px;accent-color:#6666cc;">
+                        <button class="tp-quick-btn" onclick="_tpShift(+1)">+1</button>
+                        <button class="tp-quick-btn" onclick="_tpShift(+12)">+12</button>
+                        <div id="transposeValueLabel" style="font-size:14px;font-weight:600;color:var(--c-text3);
+                             min-width:46px;text-align:center;background:var(--c-input);border:1px solid var(--c-border);
+                             border-radius:4px;padding:3px 6px;">0</div>
+                        <button class="tp-quick-btn" onclick="_tpShift(0,true)" style="border-color:var(--c-ok-border);">↺</button>
+                        <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--c-text3);
+                                       white-space:nowrap;cursor:pointer;border:1px solid var(--c-border);border-radius:4px;
+                                       padding:2px 7px;background:var(--c-control);"
+                               title="Solo reproducir por MIDI.js las notas que tienen motor asignado">
+                            <input type="checkbox" id="motorOnlyCheckbox" style="cursor:pointer;accent-color:#6666cc;">
+                            Solo motores
+                        </label>
+                        <!-- Vel. mín/máx global eliminados: el rango de fuerza ahora es
+                             por motor (velMin/velMax en MOTOR_MAP, editable en el panel Motor). -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── Sección Motor Map ── -->
+        <div style="flex:1;display:flex;flex-direction:column;min-height:200px;">
+            <div class="mm-tools">
+                <span style="font-size:9px;color:var(--c-group);letter-spacing:1px;text-transform:uppercase;">⚙ Motor Map</span>
+                <button id="mmSweepBtn" class="tp-quick-btn" onmousedown="event.preventDefault();" onclick="mmSweepToggle()"
+                        title="Golpea los motores uno tras otro (Escape para parar)">▶ Probar todos</button>
+                <select id="mmSweepScope" onchange="this.blur()" title="Qué motores y en qué orden">
+                    <option value="motors">Todos · por nº de motor</option>
+                    <option value="notes">Todos · por nota</option>
+                    <option value="pca0">Solo PCA0 (motores 0–15)</option>
+                    <option value="pca1">Solo PCA1 (motores 16–31)</option>
+                </select>
+                <label title="Tiempo entre golpes (mínimo 250 ms)">cada
+                    <input id="mmSweepMs" class="mm-input" type="number" value="400" min="250" max="5000" step="50"> ms</label>
+                <span id="mmSweepStatus" style="color:var(--c-text3);"></span>
+                <span style="flex:1;"></span>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--c-text3);"
+                       title="Al cambiar Motor, HomePWM, Vmín o Vmáx el motor golpea para oír el cambio">
+                    <input type="checkbox" id="mmAutoTest" checked onchange="this.blur()"> Golpe al editar</label>
+                <span style="color:var(--c-tab-text);font-size:10px;">↑↓ fila + golpe · Espacio repite · letras = notas</span>
+            </div>
+            <div style="padding:2px 14px 4px;border-bottom:1px solid var(--c-border2);flex-shrink:0;">
+                <canvas id="mmMiniKeyboard" style="display:block;border-radius:3px;"></canvas>
+            </div>
+            <div class="motor-map-inner" style="flex:1;max-height:none;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th title="Golpe de prueba"></th>
+                            <th>Nota</th>
+                            <th title="Tecla del teclado asignada a este motor">Key</th>
+                            <th>Motor</th><th>PCA/ch</th>
+                            <th>HomePWM</th>
+                            <th title="Fuerza MÍNIMA del golpe para este motor (1-100)">Vmín</th>
+                            <th title="Fuerza MÁXIMA del golpe para este motor (1-100)">Vmáx</th>
+                            <th title="Silenciar motor y nota">Mute</th>
+                        </tr>
+                    </thead>
+                    <tbody id="motorMapPanelTbody"></tbody>
+                </table>
+            </div>
+            <div style="padding:6px 14px 4px;border-top:1px solid var(--c-border2);flex-shrink:0;
+                        display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11px;">
+                <span style="color:var(--c-tab-text);font-style:italic;">🎹 Octavas:</span>
+                <span style="color:var(--c-oct1);">● Do1 <span style="color:var(--c-tab-text);font-size:10px;">graves</span></span>
+                <span style="color:var(--c-oct2);">● Do2</span>
+                <span style="color:var(--c-oct3);">● Do3</span>
+                <span style="color:var(--c-oct4);">● Do4</span>
+                <span style="color:var(--c-oct5);">● Do5</span>
+                <span style="color:var(--c-oct6);">● Do6 <span style="color:var(--c-tab-text);font-size:10px;">agudos</span></span>
+                <span style="margin-left:auto;"></span>
+                <button class="mm-test-btn mm-io-btn" onclick="motorMapExport()" title="Exportar a JSON">⬇ Export</button>
+                <button class="mm-test-btn mm-io-btn" onclick="motorMapImport()" title="Importar desde JSON">⬆ Import</button>
+            </div>
+        </div>
+
+    </div><!-- /scroll -->
+</div><!-- /#motorEscalaPanel -->
+
+<!-- ══════════════ SCRIPTS ══════════════ -->
+<!-- Librerías MIDI.js + jasmid (clásicas: exponen MIDI / Tonal en window) -->
+<script src="./MIDI.js/inc/shim/Base64.js"></script>
+<script src="./MIDI.js/inc/shim/Base64binary.js"></script>
+<script src="./MIDI.js/inc/shim/WebAudioAPI.js"></script>
+<script src="./MIDI.js/inc/jasmid/stream.js"></script>
+<script src="./MIDI.js/inc/jasmid/midifile.js"></script>
+<script src="./MIDI.js/build/MIDI.min.js"></script>
+<!-- Tonal.js — análisis armónico -->
+<script src="./MIDI.js/tonal.min.js"></script>
+<!-- Lógica pura de análisis armónico (global window.HarmonicCore).
+     Compartida entre el hilo principal y el Web Worker (harmonic-worker.js). -->
+<script src="./js/harmonic-core.js"></script>
+
+<!-- Módulo raíz ES6: importa todos los módulos del proyecto -->
+<script type="module" src="js/midiGrid.js"></script>
+
+<!-- PWA: registro del service worker (cache-first, funciona offline) -->
 <script>
-  function setLang(lang) {
-    document.body.classList.toggle('en', lang === 'en');
-    document.querySelectorAll('.lang-btn').forEach(b => b.classList.toggle('active', b.textContent === lang.toUpperCase()));
-    localStorage.setItem('pr_lang', lang);
-  }
-  (function() {
-    const saved = localStorage.getItem('pr_lang');
-    const browser = navigator.language?.slice(0,2);
-    if (saved === 'en' || (!saved && browser !== 'es')) setLang('en');
-  })();
-
-  function openLb(img) {
-    document.getElementById('lb-img').src = img.src;
-    document.getElementById('lb-img').alt = img.alt;
-    document.getElementById('lb').classList.add('open');
-    document.body.style.overflow = 'hidden';
-  }
-  function closeLb() {
-    document.getElementById('lb').classList.remove('open');
-    document.body.style.overflow = '';
-  }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
-
-  const nav = document.querySelector('nav');
-  window.addEventListener('scroll', () => {
-    nav.style.boxShadow = window.scrollY > 10 ? '0 2px 24px rgba(0,0,0,.6)' : 'none';
-  }, { passive: true });
-
-  document.querySelectorAll('a[href^="#"]').forEach(a => {
-    a.addEventListener('click', e => {
-      const t = document.querySelector(a.getAttribute('href'));
-      if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth' }); }
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+            .then(reg => console.log('[PWA] Service worker registrado:', reg.scope))
+            .catch(err => console.warn('[PWA] Registro del service worker falló:', err));
     });
-  });
+}
 </script>
+
+<!-- Overlay drag & drop -->
+<div id="dropOverlay">
+    <div id="dropOverlayBox">
+        <div style="font-size:40px;margin-bottom:10px;">🎵</div>
+        <div>Suelta el archivo <strong>.mid</strong> aquí</div>
+        <div style="font-size:11px;margin-top:6px;opacity:0.6;">Se abrirá en una nueva pestaña</div>
+    </div>
+</div>
 </body>
 </html>

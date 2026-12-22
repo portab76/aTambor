@@ -59,8 +59,17 @@ export function fuseSegments(segments, key, stepsPerUnit) {
     return _core().fuseSegments(segments, key, stepsPerUnit);
 }
 
+export function romanDegree(chord, key) {
+    return _core().romanDegree(chord, key);
+}
+
+/** Pasos por compás de la pieza actual. */
+function _stepsPerMeasure() {
+    return state.currentTimeSig?.stepsPerMeasure || 16;
+}
+
 export function detectPhrases(fusedSegments, key) {
-    return _core().detectPhrases(fusedSegments, key);
+    return _core().detectPhrases(fusedSegments, key, _stepsPerMeasure());
 }
 
 /**
@@ -70,7 +79,7 @@ export function detectPhrases(fusedSegments, key) {
 export function performHarmonicAnalysis(channel) {
     const events = _channelEvents(channel);
     if (events.length === 0) return null;
-    return _core().analyzeChannelEvents(events, state.ppqn, state.totalTicks, state.fusionStepsPerUnit);
+    return _core().analyzeChannelEvents(events, state.ppqn, state.totalTicks, state.fusionStepsPerUnit, _stepsPerMeasure());
 }
 
 /**
@@ -112,7 +121,7 @@ function _buildEventsFromGrid() {
 export function performHarmonicAnalysisFromGrid() {
     const built = _buildEventsFromGrid();
     if (!built) return null;
-    return _core().analyzeChannelEvents(built.events, built.ppqn, built.totalTicks, built.fusionStepsPerUnit);
+    return _core().analyzeChannelEvents(built.events, built.ppqn, built.totalTicks, built.fusionStepsPerUnit, _stepsPerMeasure());
 }
 
 // ============================================================
@@ -167,14 +176,14 @@ function _analyzeViaWorker(channelEvents, ppqn, totalTicks, fusionStepsPerUnit) 
     if (!worker) {
         // Fallback síncrono
         return Promise.resolve(
-            _core().analyzeChannelEvents(channelEvents, ppqn, totalTicks, fusionStepsPerUnit)
+            _core().analyzeChannelEvents(channelEvents, ppqn, totalTicks, fusionStepsPerUnit, _stepsPerMeasure())
         );
     }
 
     const id = ++_msgId;
     return new Promise((resolve, reject) => {
         _pending.set(id, { resolve, reject });
-        worker.postMessage({ type: 'analyze', id, channelEvents, ppqn, totalTicks, fusionStepsPerUnit });
+        worker.postMessage({ type: 'analyze', id, channelEvents, ppqn, totalTicks, fusionStepsPerUnit, stepsPerMeasure: _stepsPerMeasure() });
     });
 }
 

@@ -2,7 +2,7 @@
   "name": "PianoRoll — Secuenciador MIDI",
   "short_name": "PianoRoll",
   "description": "Editor de piano roll, análisis armónico y control de hardware ESP32.",
-  "start_url": "./midiGrid.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "landscape",

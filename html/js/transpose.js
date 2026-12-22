@@ -7,7 +7,7 @@
 // ============================================================
 
 import { state } from './state.js';
-import { MOTOR_MAP } from './motor-map.js';
+import { MOTOR_MAP, _renderMotorMapPanelRows } from './motor-map.js';
 import { buildLedMappingCmd } from './esp32-sequencer.js';
 import { sendCommand } from './ws-connector.js';
 import { toggleMotorEscalaPanel } from './motor-escala-panel.js';
@@ -16,26 +16,19 @@ import { toggleMotorEscalaPanel } from './motor-escala-panel.js';
 const NOTE_NAMES  = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const SHARP_NOTES = new Set([1, 3, 6, 8, 10]);
 
-const PIANO_MIN_NOTE = 24;   // C1
-const PIANO_MAX_NOTE = 95;   // B6
-
-// Misma paleta que OCTAVE_COLORS en piano-roll.js
-const OCT_COLORS = {
-    1: { bg: '#2a0a0a', stripe: '#8b1a1a', text: '#ff6666' },
-    2: { bg: '#2a1a0a', stripe: '#8b4a1a', text: '#ff9944' },
-    3: { bg: '#2a2a0a', stripe: '#7a7a1a', text: '#dddd44' },
-    4: { bg: '#0a2a0a', stripe: '#1a6a1a', text: '#44dd44' },
-    5: { bg: '#0a1a2a', stripe: '#1a4a8b', text: '#4488ff' },
-    6: { bg: '#1a0a2a', stripe: '#4a1a8b', text: '#bb66ff' },
-};
+// Rango del piano (6 octavas). piano-roll.js lo usa también para el grid vacío.
+export const PIANO_MIN_NOTE = 24;   // C1
+export const PIANO_MAX_NOTE = 95;   // B6
 
 const WHITE_W = 18;
 const KEY_H   = 68;
 const BLACK_H = 42;
 const BLACK_W = 12;
 
+function _isLight()     { return document.documentElement.getAttribute('data-theme') === 'light'; }
 function _octave(midi)  { return Math.floor(midi / 12) - 1; }
-function _octColor(midi){ const oct = Math.max(1, Math.min(6, _octave(midi))); return OCT_COLORS[oct]; }
+// Paleta por octava del tema activo (theme.js → window.CANVAS_THEME.octaveColors)
+function _octColor(midi){ const oct = Math.max(1, Math.min(6, _octave(midi))); return window.CANVAS_THEME.octaveColors[oct]; }
 
 // ── Layout de teclas ──────────────────────────────────────────
 function _buildKeyLayout() {
@@ -66,18 +59,20 @@ function _renderPiano(canvas, currentOffset) {
     const mappedOriginal   = new Set(MOTOR_MAP.map(m => m.note));
     const mappedTransposed = new Set(MOTOR_MAP.map(m => m.note + currentOffset));
 
-    // Teclas blancas — color de octava uniforme (stripe como fondo, bg de base)
+    // En oscuro las blancas usan el tono medio (stripe) y las negras el oscuro (bg);
+    // en claro bg es el tono más claro, así que se invierte para que las negras sigan siendo más oscuras.
+    const light = _isLight();
+
+    // Teclas blancas — color de octava uniforme
     for (const key of layout) {
         if (key.isBlack) continue;
         const midi = key.midi;
         const col  = _octColor(midi);
 
-        ctx.fillStyle = col.bg;
+        ctx.fillStyle = light ? col.bg : col.stripe;
         ctx.fillRect(key.x, 0, key.w - 1, KEY_H);
-        ctx.fillStyle = col.stripe;
-        ctx.fillRect(key.x, 0, key.w - 1, KEY_H);  // tono medio visible
 
-        ctx.strokeStyle = '#1a1a1a';
+        ctx.strokeStyle = light ? '#9090b8' : '#1a1a1a';
         ctx.strokeRect(key.x + 0.5, 0.5, key.w - 1.5, KEY_H - 0.5);
 
         // Etiqueta C de cada octava con el color texto de la paleta
@@ -89,12 +84,12 @@ function _renderPiano(canvas, currentOffset) {
         }
     }
 
-    // Teclas negras — usando bg (más oscuro que stripe)
+    // Teclas negras — el tono más oscuro de la paleta
     for (const key of layout) {
         if (!key.isBlack) continue;
         const col = _octColor(key.midi);
 
-        ctx.fillStyle = col.bg;
+        ctx.fillStyle = light ? col.stripe : col.bg;
         ctx.fillRect(key.x, 0, key.w, BLACK_H);
 
         ctx.strokeStyle = '#000';
@@ -108,7 +103,7 @@ function _renderPiano(canvas, currentOffset) {
         const minKey = layout.find(k => k.midi === Math.max(PIANO_MIN_NOTE, tMin));
         const maxKey = layout.find(k => k.midi === Math.min(PIANO_MAX_NOTE, tMax));
         if (minKey && maxKey) {
-            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.strokeStyle = light ? 'rgba(20,20,60,0.85)' : 'rgba(255,255,255,0.85)';
             ctx.lineWidth   = 2;
             ctx.setLineDash([5, 4]);
             ctx.beginPath();
@@ -173,6 +168,7 @@ export function _tpSlider(val) {
     const offset = parseInt(val, 10);
     _applyTranspose(offset);
     _tpRefreshUI(offset);
+    _renderMotorMapPanelRows();   // tabla Servos + mini teclado: notas y colores de la escala nueva
 }
 
 export function _tpShift(delta, absolute) {
@@ -181,10 +177,16 @@ export function _tpShift(delta, absolute) {
     const offset = absolute ? delta : Math.max(min, Math.min(max, current + delta));
     _applyTranspose(offset);
     _tpRefreshUI(offset);
+    _renderMotorMapPanelRows();
 }
 
 window._tpSlider = _tpSlider;
 window._tpShift  = _tpShift;
+
+// Redibujar el piano con la paleta nueva al cambiar de tema (sin reenviar al ESP32)
+document.addEventListener('themechange', () => {
+    if (state.motorEscalaPanelOpen) _tpRefreshUI(state.transposeOffset || 0);
+});
 
 // ── API pública ───────────────────────────────────────────────
 export function toggleTransposePanel() {

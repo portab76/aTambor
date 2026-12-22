@@ -7,11 +7,21 @@
 
 import { state } from './state.js';
 import { drawMinimap } from './minimap.js';
-import { _bpmAtStep, seekToStep } from './playback.js';
+import { _bpmAtStep, seekToStep, restartPlaybackForLoop } from './playback.js';
 import { _updateFragmentButtons } from './editor.js';
+import { drawPianoRollWithPlayhead } from './piano-roll.js';
 
-const SECTION_H = 16;             // franja de marcadores de sección (parte superior)
-const RULER_H   = 34 + SECTION_H; // altura total del canvas de regla en px
+// Franjas de la regla, de arriba abajo:
+//   [0, SECTION_H)          marcadores de sección (Alt+clic); solo si hay alguno
+//   [SECTION_H, MEAS_TOP)   bucle: región que se crea/mueve/estira arrastrando
+//   [MEAS_TOP, RULER_H)     compases: clic mueve el cursor de reproducción; arrastrar crea un bucle
+// SECTION_H vale 0 mientras no haya marcadores (la franja vacía no se muestra);
+// se recalcula en cada drawTimelineRuler().
+const SECTION_FULL_H = 16;
+const LOOP_H    = 12;
+let SECTION_H   = 0;
+let MEAS_TOP    = SECTION_H + LOOP_H;
+let RULER_H     = 34 + MEAS_TOP;      // altura total del canvas de regla en px
 const _SECTION_COLORS = ['#ff6688','#66aaff','#66ffcc','#ffaa44','#cc88ff','#44ddff','#ffdd55'];
 
 /**
@@ -22,12 +32,18 @@ export function drawTimelineRuler() {
     const canvas = document.getElementById('timelineRulerCanvas');
     if (!canvas || !state.totalSteps || !state.stepWidth) return;
 
+    SECTION_H = state.sectionMarkers?.length ? SECTION_FULL_H : 0;
+    MEAS_TOP  = SECTION_H + LOOP_H;
+    RULER_H   = 34 + MEAS_TOP;
+    const wrapper = canvas.closest('.ruler-wrapper');
+    if (wrapper) wrapper.style.height = RULER_H + 'px';
+
     const W = state.totalSteps * state.stepWidth;
     canvas.width  = W;
     canvas.height = RULER_H;
 
     const rc = canvas.getContext('2d');
-    const RH = RULER_H - SECTION_H;  // altura neta de la sección de compases
+    const RH = RULER_H - MEAS_TOP;   // altura neta de la sección de compases
 
     // Paleta del tema (claro/oscuro); fallback al tema oscuro.
     const CT       = window.CANVAS_THEME || {};
@@ -40,16 +56,16 @@ export function drawTimelineRuler() {
     rc.fillRect(0, 0, W, RULER_H);
 
     // ── Franja de marcadores de sección (0..SECTION_H) ────
-    rc.fillStyle = sectionBg;
-    rc.fillRect(0, 0, W, SECTION_H);
-    rc.strokeStyle = sepLine;
-    rc.lineWidth   = 1;
-    rc.beginPath();
-    rc.moveTo(0, SECTION_H - 0.5);
-    rc.lineTo(W, SECTION_H - 0.5);
-    rc.stroke();
+    if (SECTION_H) {
+        rc.fillStyle = sectionBg;
+        rc.fillRect(0, 0, W, SECTION_H);
+        rc.strokeStyle = sepLine;
+        rc.lineWidth   = 1;
+        rc.beginPath();
+        rc.moveTo(0, SECTION_H - 0.5);
+        rc.lineTo(W, SECTION_H - 0.5);
+        rc.stroke();
 
-    if (state.sectionMarkers && state.sectionMarkers.length) {
         rc.font = 'bold 9px "Segoe UI", monospace';
         for (const sm of state.sectionMarkers) {
             if (sm.step < 0 || sm.step > state.totalSteps) continue;
@@ -102,7 +118,7 @@ export function drawTimelineRuler() {
             rc.strokeStyle = '#9090cc';
             rc.lineWidth   = 1.5;
             rc.beginPath();
-            rc.moveTo(x + 0.5, SECTION_H);
+            rc.moveTo(x + 0.5, MEAS_TOP);
             rc.lineTo(x + 0.5, RULER_H);
             rc.stroke();
 
@@ -110,7 +126,7 @@ export function drawTimelineRuler() {
             rc.strokeStyle = '#555577';
             rc.lineWidth   = 1;
             rc.beginPath();
-            rc.moveTo(x + 0.5, SECTION_H + RH * 0.40);
+            rc.moveTo(x + 0.5, MEAS_TOP + RH * 0.40);
             rc.lineTo(x + 0.5, RULER_H - 1);
             rc.stroke();
 
@@ -118,7 +134,7 @@ export function drawTimelineRuler() {
             rc.strokeStyle = '#3d3d5a';
             rc.lineWidth   = 1;
             rc.beginPath();
-            rc.moveTo(x + 0.5, SECTION_H + RH * 0.60);
+            rc.moveTo(x + 0.5, MEAS_TOP + RH * 0.60);
             rc.lineTo(x + 0.5, RULER_H - 1);
             rc.stroke();
 
@@ -126,7 +142,7 @@ export function drawTimelineRuler() {
             rc.strokeStyle = '#252538';
             rc.lineWidth   = 1;
             rc.beginPath();
-            rc.moveTo(x + 0.5, SECTION_H + RH * 0.82);
+            rc.moveTo(x + 0.5, MEAS_TOP + RH * 0.82);
             rc.lineTo(x + 0.5, RULER_H - 1);
             rc.stroke();
         }
@@ -137,7 +153,7 @@ export function drawTimelineRuler() {
             rc.fillStyle  = '#c4c4ff';
             rc.font       = 'bold 11px "Segoe UI", monospace';
             rc.textAlign  = 'left';
-            rc.fillText(String(measure), x + 4, SECTION_H + 13);
+            rc.fillText(String(measure), x + 4, MEAS_TOP + 13);
         }
 
         if (isBeat && !isMeasure && state.stepWidth >= 14) {
@@ -149,40 +165,8 @@ export function drawTimelineRuler() {
         }
     }
 
-    // ── Franja A-B ─────────────────────────────────────────
-    if (state.loopAB && state.loopA >= 0 && state.loopB > state.loopA) {
-        const xA = state.loopA * state.stepWidth;
-        const xB = Math.min(state.loopB * state.stepWidth, W);
-        rc.fillStyle = 'rgba(80,200,120,0.13)';
-        rc.fillRect(xA, SECTION_H, xB - xA, RH);
-    }
-
-    // ── Marcadores A y B ───────────────────────────────────
-    function _drawMarker(step, color, label) {
-        if (step < 0 || step > state.totalSteps) return;
-        const x = step * state.stepWidth;
-        rc.fillStyle = color;
-        rc.beginPath();
-        rc.moveTo(x - 5, SECTION_H);
-        rc.lineTo(x + 5, SECTION_H);
-        rc.lineTo(x,     SECTION_H + 9);
-        rc.closePath();
-        rc.fill();
-        rc.strokeStyle = color;
-        rc.lineWidth   = 1.5;
-        rc.beginPath();
-        rc.moveTo(x + 0.5, SECTION_H);
-        rc.lineTo(x + 0.5, RULER_H);
-        rc.stroke();
-        rc.lineWidth = 1;
-        rc.fillStyle = color;
-        rc.font      = 'bold 9px monospace';
-        rc.textAlign = 'left';
-        rc.fillText(label, x + 3, RULER_H - 4);
-    }
-
-    if (state.loopA >= 0) _drawMarker(state.loopA, '#ffaa00', 'A');
-    if (state.loopB >= 0) _drawMarker(state.loopB, '#44ddaa', 'B');
+    // ── Franja de bucle ────────────────────────────────────
+    _drawLoopLane(rc, W, RH, sepLine);
 
     // ── Marcadores de tempo ────────────────────────────────────
     if (state.tempoPoints && state.tempoPoints.length) {
@@ -197,7 +181,7 @@ export function drawTimelineRuler() {
                 rc.lineWidth   = 1.5;
                 rc.setLineDash([3, 2]);
                 rc.beginPath();
-                rc.moveTo(x + 0.5, SECTION_H);
+                rc.moveTo(x + 0.5, MEAS_TOP);
                 rc.lineTo(x + 0.5, RULER_H);
                 rc.stroke();
                 rc.setLineDash([]);
@@ -215,20 +199,6 @@ export function drawTimelineRuler() {
         }
     }
 
-    // ── Línea de preview durante drag de marcador ──────────────
-    if (_abDragPreviewStep >= 0) {
-        const xP = _abDragPreviewStep * state.stepWidth;
-        rc.save();
-        rc.strokeStyle = '#ffff00';
-        rc.lineWidth   = 2;
-        rc.setLineDash([4, 3]);
-        rc.beginPath();
-        rc.moveTo(xP + 0.5, 0);
-        rc.lineTo(xP + 0.5, RULER_H);
-        rc.stroke();
-        rc.restore();
-    }
-
     // Sincronizar playhead con posición actual
     updateRulerPlayhead(state.pasoActual !== undefined ? state.pasoActual : -1);
 
@@ -240,11 +210,94 @@ export function drawTimelineRuler() {
  * Registra el listener de click en la regla para hacer seek.
  * Llamar una sola vez tras crear el canvas (al cargar la página).
  */
-// _abNextClick: 'A' → siguiente click pone loopA; 'B' → pone loopB
-let _abNextClick      = 'A';
-let _abDragging       = null;   // 'A' | 'B' | null — marcador que se está arrastrando
-let _abDragPreviewStep = -1;    // paso de la línea de preview amarilla
-let _abDragMoved      = false;  // true si hubo movimiento real durante el drag
+// ── Estado de los gestos de la regla ───────────────────────
+// _loopDrag: gesto en la franja de bucle.
+//   { mode: 'create'|'move'|'start'|'end', anchor, grabOffset, origA, origB, moved }
+// _scrub: arrastre en la franja de compases (mueve el cursor de reproducción).
+let _loopDrag = null;
+let _scrub    = null;
+const _LOOP_EDGE_PX = 8;   // zona de agarre de los bordes de la región
+const _SCRUB_DRAG_PX = 5;  // en compases: más movimiento que esto = arrastre (bucle), no clic
+
+/** Unidad de ajuste del bucle en pasos: un paso (cuadrado del grid); con Alt, un tiempo (negra). */
+function _loopUnit(e) {
+    return e && e.altKey ? (state.currentTimeSig?.stepsPerBeat || 4) : 1;
+}
+
+/** Línea de paso más cercana a x, ajustada a la unidad. */
+function _snapStep(x, unit) {
+    const s = Math.round(x / state.stepWidth / unit) * unit;
+    return Math.max(0, Math.min(state.totalSteps, s));
+}
+
+function _hasLoopRegion() { return state.loopA >= 0 && state.loopB > state.loopA; }
+
+/** ¿Qué hay bajo x en la franja de bucle? 'start' | 'end' | 'body' | null */
+function _loopHit(x) {
+    if (!_hasLoopRegion()) return null;
+    const xa = state.loopA * state.stepWidth, xb = state.loopB * state.stepWidth;
+    if (Math.abs(x - xa) <= _LOOP_EDGE_PX) return 'start';
+    if (Math.abs(x - xb) <= _LOOP_EDGE_PX) return 'end';
+    if (x > xa && x < xb) return 'body';
+    return null;
+}
+
+/**
+ * Dibuja la franja de bucle: la región como barra (verde si el bucle está
+ * activo, gris si no) con sus asas, y un velo suave sobre los compases.
+ */
+function _drawLoopLane(rc, W, RH, sepLine) {
+    const CT = window.CANVAS_THEME || {};
+    rc.fillStyle = CT.rowAlt || '#0a0a1a';
+    rc.fillRect(0, SECTION_H, W, LOOP_H);
+    rc.strokeStyle = sepLine;
+    rc.lineWidth = 1;
+    rc.beginPath(); rc.moveTo(0, MEAS_TOP - 0.5); rc.lineTo(W, MEAS_TOP - 0.5); rc.stroke();
+
+    if (!_hasLoopRegion()) return;
+    const on = !!state.loopAB;
+    const xa = state.loopA * state.stepWidth;
+    const xb = Math.min(state.loopB * state.stepWidth, W);
+    const base = on ? [63, 191, 127] : [130, 130, 150];
+
+    // Velo sobre los compases
+    rc.fillStyle = `rgba(${base[0]},${base[1]},${base[2]},${on ? 0.14 : 0.07})`;
+    rc.fillRect(xa, MEAS_TOP, xb - xa, RH);
+
+    // Barra de la región
+    rc.fillStyle = `rgba(${base[0]},${base[1]},${base[2]},${on ? 0.9 : 0.55})`;
+    rc.fillRect(xa, SECTION_H + 2, xb - xa, LOOP_H - 4);
+    // Asas de los bordes
+    rc.fillStyle = on ? '#1f7a4d' : '#5a5a70';
+    rc.fillRect(xa, SECTION_H + 1, 3, LOOP_H - 2);
+    rc.fillRect(xb - 3, SECTION_H + 1, 3, LOOP_H - 2);
+    // Líneas de inicio y fin bajando por los compases
+    rc.strokeStyle = `rgba(${base[0]},${base[1]},${base[2]},${on ? 0.9 : 0.5})`;
+    rc.lineWidth = 1;
+    rc.setLineDash([3, 3]);
+    rc.beginPath();
+    rc.moveTo(xa + 0.5, MEAS_TOP); rc.lineTo(xa + 0.5, RULER_H);
+    rc.moveTo(xb - 0.5, MEAS_TOP); rc.lineTo(xb - 0.5, RULER_H);
+    rc.stroke();
+    rc.setLineDash([]);
+    // Nº de compases de la región (si cabe)
+    const spm = state.currentTimeSig?.stepsPerMeasure || 16;
+    const len = (state.loopB - state.loopA) / spm;
+    const txt = `🔁 ${Number.isInteger(len) ? len : len.toFixed(2)} comp.`;
+    rc.font = 'bold 8px "Segoe UI", sans-serif';
+    if (rc.measureText(txt).width + 10 < xb - xa) {
+        rc.fillStyle = on ? '#08301c' : '#2a2a3a';
+        rc.textAlign = 'left';
+        rc.fillText(txt, xa + 6, SECTION_H + LOOP_H - 3);
+    }
+}
+
+/** Redibuja todo lo que muestra el bucle (regla + líneas en el grid + botón). */
+function _redrawLoop() {
+    drawTimelineRuler();
+    drawPianoRollWithPlayhead(state.reproduciendo ? state.pasoActual : -1);
+    _updateAbBtn();
+}
 
 // ── Estado de edición de tempo ─────────────────────────────
 let tempoEditMode   = false;
@@ -254,7 +307,8 @@ let _tempoDragMoved = false;
 function _rulerStepFromEvent(e, area) {
     const rect = area.getBoundingClientRect();
     const x    = e.clientX - rect.left + area.scrollLeft;
-    return { x, step: Math.max(0, Math.min(state.totalSteps - 1, Math.floor(x / state.stepWidth))) };
+    const y    = e.clientY - rect.top;
+    return { x, y, step: Math.max(0, Math.min(state.totalSteps - 1, Math.floor(x / state.stepWidth))) };
 }
 
 export function toggleTempoEditMode() {
@@ -284,11 +338,20 @@ export function initRulerSeek() {
             return;
         }
 
-        if (_abDragging) {
-            _abDragPreviewStep = step;
-            _abDragMoved       = true;
-            _updateAbDragLine(x);
-            drawTimelineRuler();
+        // Los arrastres de bucle y de cursor se siguen en document (también fuera de la regla)
+        if (_loopDrag || _scrub) return;
+
+        const { y } = _rulerStepFromEvent(e, area);
+
+        // Franja de bucle: ↔ en los bordes, mano sobre la región, + en vacío
+        const hit = _loopHit(x);
+        if (y >= SECTION_H && y < MEAS_TOP) {
+            area.style.cursor = (hit === 'start' || hit === 'end') ? 'ew-resize' : hit === 'body' ? 'grab' : 'copy';
+            return;
+        }
+        // Compases: ↔ también sobre las líneas discontinuas de los bordes del bucle
+        if (!tempoEditMode && y >= MEAS_TOP && (hit === 'start' || hit === 'end')) {
+            area.style.cursor = 'ew-resize';
             return;
         }
 
@@ -300,20 +363,47 @@ export function initRulerSeek() {
                 if (Math.abs(x - state.tempoPoints[i].step * state.stepWidth) <= HIT) { near = true; break; }
             }
             area.style.cursor = near ? 'ew-resize' : 'crosshair';
-        } else if (state.loopAB) {
-            const HIT = Math.max(8, state.stepWidth * 0.4);
-            const nearA = state.loopA >= 0 && Math.abs(x - state.loopA * state.stepWidth) <= HIT;
-            const nearB = state.loopB >= 0 && Math.abs(x - state.loopB * state.stepWidth) <= HIT;
-            area.style.cursor = (nearA || nearB) ? 'pointer' : 'default';
         } else {
-            area.style.cursor = 'default';
+            area.style.cursor = 'pointer';   // compases: clic/arrastre mueve el cursor
         }
     });
 
     // ── Mousedown: iniciar drag de marcador ──────────────────
     area.addEventListener('mousedown', function (e) {
-        if (!state.totalSteps || !state.stepWidth) return;
-        const { x } = _rulerStepFromEvent(e, area);
+        if (!state.totalSteps || !state.stepWidth || e.button !== 0) return;
+        const { x, y } = _rulerStepFromEvent(e, area);
+
+        // ── Franja de bucle: crear / mover / estirar la región ──
+        if (y >= SECTION_H && y < MEAS_TOP && !e.shiftKey && !e.altKey) {
+            e.preventDefault();
+            const hit = _loopHit(x);
+            if (hit === 'start' || hit === 'end') {
+                _loopDrag = { mode: hit, origA: state.loopA, origB: state.loopB, moved: false };
+            } else if (hit === 'body') {
+                _loopDrag = { mode: 'move', grabOffset: x / state.stepWidth - state.loopA,
+                              origA: state.loopA, origB: state.loopB, moved: false };
+                area.style.cursor = 'grabbing';
+            } else {
+                _loopDrag = { mode: 'create', anchor: _snapStep(x, _loopUnit(e)),
+                              origA: state.loopA, origB: state.loopB, moved: false };
+            }
+            return;
+        }
+
+        // ── Franja de compases: clic = mover el cursor · arrastrar = crear bucle ──
+        if (!tempoEditMode && !e.shiftKey && !e.altKey && y >= MEAS_TOP) {
+            e.preventDefault();
+            // Sobre un borde del bucle: estirarlo (igual que en la franja de bucle)
+            const hit = _loopHit(x);
+            if (hit === 'start' || hit === 'end') {
+                _loopDrag = { mode: hit, origA: state.loopA, origB: state.loopB, moved: false };
+                return;
+            }
+            // Aún no se sabe si es clic (al soltar: saltar ahí) o arrastre (crea
+            // un bucle desde aquí): lo decide el mousemove.
+            _scrub = { step: _rulerStepFromEvent(e, area).step, x, clientX: e.clientX };
+            return;
+        }
 
         // En modo tempo: iniciar drag de punto (i>0; el punto inicial no se mueve)
         if (tempoEditMode) {
@@ -328,17 +418,43 @@ export function initRulerSeek() {
             }
             return;  // en modo tempo el mousedown sobre espacio vacío no hace nada
         }
+    });
 
-        if (!state.loopAB) return;
-        const HIT   = Math.max(8, state.stepWidth * 0.4);
-        const nearA = state.loopA >= 0 && Math.abs(x - state.loopA * state.stepWidth) <= HIT;
-        const nearB = state.loopB >= 0 && Math.abs(x - state.loopB * state.stepWidth) <= HIT;
-        if (nearA || nearB) {
-            _abDragging        = nearB ? 'B' : 'A';  // B tiene prioridad si coinciden
-            _abDragPreviewStep = nearB ? state.loopB : state.loopA;
-            _abDragMoved       = false;
-            e.preventDefault();
+    // ── Arrastres de bucle y cursor: seguirlos también fuera de la regla ──
+    document.addEventListener('mousemove', function (e) {
+        if (_scrub) {
+            // Arrastre en compases (más de unos px) → pasa a crear un bucle
+            if (Math.abs(e.clientX - _scrub.clientX) < _SCRUB_DRAG_PX) return;
+            _loopDrag = { mode: 'create', anchor: _snapStep(_scrub.x, _loopUnit(e)),
+                          origA: state.loopA, origB: state.loopB, moved: false };
+            _scrub = null;
         }
+        if (!_loopDrag) return;
+        const d = _loopDrag;
+        const { x } = _rulerStepFromEvent(e, area);
+        const unit = _loopUnit(e);
+        let a = d.origA, b = d.origB;
+        if (d.mode === 'create') {
+            const s = _snapStep(x, unit);
+            if (s === d.anchor && !d.moved) return;     // aún no hay región que mostrar
+            a = Math.min(d.anchor, s);
+            b = Math.max(d.anchor, s);
+            if (b - a < unit) b = Math.min(state.totalSteps, a + unit);
+        } else if (d.mode === 'move') {
+            const len = d.origB - d.origA;
+            a = Math.round((x / state.stepWidth - d.grabOffset) / unit) * unit;
+            a = Math.max(0, Math.min(state.totalSteps - len, a));
+            b = a + len;
+        } else if (d.mode === 'start') {
+            a = Math.min(_snapStep(x, unit), d.origB - unit);
+        } else {
+            b = Math.max(_snapStep(x, unit), d.origA + unit);
+        }
+        if (a === state.loopA && b === state.loopB) return;
+        d.moved = true;
+        state.loopA = a;
+        state.loopB = b;
+        _redrawLoop();
     });
 
     // ── Mouseup en document: soltar marcador ─────────────────
@@ -352,30 +468,58 @@ export function initRulerSeek() {
             return;
         }
 
-        if (!_abDragging) return;
-        const { step } = _rulerStepFromEvent(e, area);
-
-        if (_abDragging === 'A') {
-            state.loopA = step;
-            if (state.loopB >= 0 && state.loopB <= state.loopA) state.loopB = -1;
-        } else {
-            state.loopB = step > state.loopA ? step : -1;
+        // Clic en compases sin arrastrar → saltar ahí (si sonaba, sigue desde ese punto)
+        if (_scrub) {
+            const step = _scrub.step;
+            _scrub = null;
+            seekToStep(step);
+            return;
         }
 
-        _abDragging        = null;
-        _abDragPreviewStep = -1;
-        _hideAbDragLine();
-        drawTimelineRuler();
-        _updateAbBtn();
+        // Soltar un gesto de la franja de bucle
+        if (_loopDrag) {
+            const d = _loopDrag;
+            _loopDrag = null;
+            area.style.cursor = '';
+            if (!d.moved) {
+                // Clic sin arrastrar sobre la región → encender / apagar el bucle
+                if (d.mode === 'move') toggleLoopAB();
+                return;
+            }
+            if (d.mode === 'create') state.loopAB = true;   // crear una región activa el bucle
+            _redrawLoop();
+            _updateFragmentButtons();
+            if (state.loopAB) restartPlaybackForLoop();       // el ESP32 necesita el nuevo tramo
+        }
     });
 
-    // ── Click: añadir/editar tempo, colocar A/B, o hacer seek ─
+    // ── Doble clic en la región del bucle → quitarla ──────────
+    area.addEventListener('dblclick', function (e) {
+        const { x, y } = _rulerStepFromEvent(e, area);
+        if (y < SECTION_H || y >= MEAS_TOP || _loopHit(x) !== 'body') return;
+        clearLoopRegion();
+    });
+
+    // ── Click: bucle hasta el clic (Mayús), marcadores (Alt) y edición de tempo ─
+    // (mover el cursor lo hace el arrastre en compases; el bucle, su franja)
     area.addEventListener('click', function (e) {
         if (!state.totalSteps || !state.stepWidth) return;
-        const { x, step } = _rulerStepFromEvent(e, area);
+        const { x, y, step } = _rulerStepFromEvent(e, area);
 
-        // Shift+click (modo normal): añadir o editar marcador de sección
+        // Mayús+clic: bucle desde el cursor de reproducción hasta el punto
+        // marcado (hacia delante o hacia atrás), ajustado a tiempos.
         if (e.shiftKey && !tempoEditMode) {
+            const from = Math.max(0, Math.min(state.totalSteps, state.pasoActual || 0));
+            const to   = _snapStep(x, _loopUnit(e));
+            if (to !== from) setLoopRegion(Math.min(from, to), Math.max(from, to));
+            return;
+        }
+
+        // La franja de bucle tiene sus propios gestos (salvo Alt+clic: marcador)
+        if (y >= SECTION_H && y < MEAS_TOP && !e.altKey) return;
+
+        // Alt+clic (modo normal): añadir o editar marcador de sección
+        if (e.altKey && !tempoEditMode) {
             const HIT = Math.max(8, state.stepWidth * 0.4);
             const idx = state.sectionMarkers
                 ? state.sectionMarkers.findIndex(sm => Math.abs(x - sm.step * state.stepWidth) <= HIT)
@@ -439,28 +583,7 @@ export function initRulerSeek() {
             }
             return;
         }
-
-        if (_abDragMoved) { _abDragMoved = false; return; }   // ignorar si fue drag
-
-        if (state.loopAB) {
-            if (_abNextClick === 'A') {
-                state.loopA  = step;
-                state.loopB  = -1;
-                _abNextClick = 'B';
-            } else {
-                if (step > state.loopA) {
-                    state.loopB = step;
-                } else {
-                    state.loopA = step;
-                    state.loopB = -1;
-                }
-                _abNextClick = 'A';
-            }
-            drawTimelineRuler();
-            _updateAbBtn();
-        } else {
-            seekToStep(step);
-        }
+        // Resto de clics: los gestiona el mousedown/mouseup (cursor y bucle)
     });
 
     // ── Contextmenu: eliminar punto de tempo o marcador de sección ──
@@ -499,46 +622,57 @@ export function initRulerSeek() {
     area.style.cursor = 'pointer';
 }
 
-function _updateAbDragLine(contentX) {
-    const line = document.getElementById('abDragLine');
-    if (!line || !state.stepWidth) return;
-    // contentX ya es coordenada de contenido (pixel en el grid scrollable)
-    line.style.left    = (contentX - 1) + 'px';
-    line.style.display = 'block';
-}
-
-function _hideAbDragLine() {
-    const line = document.getElementById('abDragLine');
-    if (line) line.style.display = 'none';
-}
-
+/** Actualiza el botón 🔁 Bucle (encendido/apagado) y los botones de fragmento. */
 export function _updateAbBtn() {
     const btn = document.getElementById('abLoopBtn');
-    if (!btn) return;
-    if (state.loopAB) {
-        const hasRange = state.loopA >= 0 && state.loopB > state.loopA;
-        btn.classList.add('btn-active');
-        btn.textContent = hasRange
-            ? `▶ A→B`
-            : (state.loopA >= 0 ? 'A→ …B' : '→A');
-    } else {
-        btn.classList.remove('btn-active');
-        btn.textContent = 'A→B';
+    if (btn) {
+        btn.classList.toggle('btn-active', !!state.loopAB);
+        btn.innerHTML = '🔁<span class="tb-txt"> Bucle</span>';   // en móvil solo el icono
+        const spm = state.currentTimeSig?.stepsPerMeasure || 16;
+        btn.title = _hasLoopRegion()
+            ? `Bucle ${state.loopAB ? 'activado' : 'desactivado'} (L) · compases ${Math.floor(state.loopA / spm) + 1}–${Math.ceil(state.loopB / spm)} · ` +
+              'arrastra en la franja superior de la regla para crear, mover o estirar la región'
+            : 'Bucle (L): repite una región hasta Stop · arrastra en la franja superior de la regla para crearla';
     }
     _updateFragmentButtons();
 }
 
+/**
+ * Interruptor 🔁 Bucle (botón o tecla L): enciende/apaga la repetición. La
+ * región se conserva. Si no hay región, crea una de 1 compás desde el cursor.
+ */
 export function toggleLoopAB() {
-    state.loopAB = !state.loopAB;
-    if (!state.loopAB) {
-        // Al desactivar, limpiar rango y redibujar
-        state.loopA = state.loopB = -1;
-        _abNextClick = 'A';
-        drawTimelineRuler();
-    } else {
-        _abNextClick = 'A';
+    if (!_hasLoopRegion() && !state.loopAB) {
+        const spm   = state.currentTimeSig?.stepsPerMeasure || 16;
+        const start = Math.floor(Math.max(0, state.pasoActual || 0) / spm) * spm;
+        state.loopA = Math.min(start, Math.max(0, state.totalSteps - spm));
+        state.loopB = Math.min(state.totalSteps, state.loopA + spm);
     }
-    _updateAbBtn();
+    state.loopAB = !state.loopAB;
+    _redrawLoop();
+    restartPlaybackForLoop();
+}
+
+/**
+ * Fija la región del bucle [a, b) y opcionalmente lo activa (Ctrl+L, Loop del
+ * panel de acordes…). Si está sonando, reinicia para aplicar el tramo.
+ */
+export function setLoopRegion(a, b, { enable = true } = {}) {
+    if (!(b > a)) return;
+    state.loopA = Math.max(0, a);
+    state.loopB = Math.min(state.totalSteps, b);
+    if (enable) state.loopAB = true;
+    _redrawLoop();
+    restartPlaybackForLoop();
+}
+
+/** Quita la región del bucle (doble clic en ella) y apaga el bucle. */
+export function clearLoopRegion() {
+    const wasOn = !!state.loopAB;
+    state.loopA = state.loopB = -1;
+    state.loopAB = false;
+    _redrawLoop();
+    if (wasOn) restartPlaybackForLoop();
 }
 
 /**

@@ -151,6 +151,7 @@ function _cadenceSteps() {
     const phrases = state.currentPhraseSegments || [];
     const SPM = (state.currentTimeSig && state.currentTimeSig.stepsPerMeasure) || 16;
     for (const ph of phrases) {
+        if (!ph.cadenceType) continue;   // frase sin cierre: no hay nada que acentuar
         // Último compás de la frase: [endStep - SPM, endStep)
         const from = Math.max(ph.startStep, ph.endStep - SPM);
         for (let s = from; s < ph.endStep; s++) steps.add(s);

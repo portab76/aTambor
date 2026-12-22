@@ -21,7 +21,7 @@ export const state = {
 
     // --- Grid (piano roll) ---
     gridData:     { cells: {} }, // { "nota,step": { duration, velocity } }
-    noteRows:     [],            // Notas MIDI presentes en el rango visible (ordenadas ascendente)
+    noteRows:     [],            // Notas MIDI del rango visible, una por fila, de agudo (arriba) a grave (abajo)
     totalSteps:   0,
     ticksPerStep: 0,             // ticks / semicorchea = ppqn / 4
     stepWidth:    8,             // píxeles por paso (zoom)
@@ -96,6 +96,7 @@ export const state = {
 
     // --- Auto-advance (APPEND predictivo compás a compás) ---
     autoAdvanceActive: false,  // true = encadenado automático de segmentos via APPEND
+    loopOnce: false,           // true = la región suena UNA vez y para (panel de acordes sin "Repetir")
     _batchStartSegIdx: -1,     // índice del primer segmento del lote activo
 
     // --- Conexión hardware ---

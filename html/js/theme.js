@@ -57,14 +57,15 @@ const THEMES = {
             deepBg:   '#dde0ee',   // fondo profundo claro (regla, minimap)
             deepLine: '#c0c4d8',   // líneas tenues sobre el fondo profundo claro
 
-            // Columna de etiquetas de notas (noteLabelsCanvas): arcoíris por octava, versión clara
+            // Columna de etiquetas de notas (noteLabelsCanvas): arcoíris por octava, versión clara.
+            // labelText: tono más oscuro solo para el texto de la columna (contraste sobre el pastel)
             octaveColors: {
-                1: { bg: '#ffe0e0', stripe: '#e08888', text: '#a02020' },  // rojo
-                2: { bg: '#ffe8d0', stripe: '#e0a868', text: '#a05a10' },  // naranja
-                3: { bg: '#fbf6c8', stripe: '#c8c060', text: '#807410' },  // amarillo
-                4: { bg: '#dcf0dc', stripe: '#78c078', text: '#206020' },  // verde
-                5: { bg: '#d8e6fa', stripe: '#7098d8', text: '#204090' },  // azul
-                6: { bg: '#ecdcf8', stripe: '#a878d0', text: '#5a2090' },  // violeta
+                1: { bg: '#ffe0e0', stripe: '#e08888', text: '#a02020', labelText: '#7a1010' },  // rojo
+                2: { bg: '#ffe8d0', stripe: '#e0a868', text: '#a05a10', labelText: '#743c00' },  // naranja
+                3: { bg: '#fbf6c8', stripe: '#c8c060', text: '#807410', labelText: '#544c00' },  // amarillo
+                4: { bg: '#dcf0dc', stripe: '#78c078', text: '#206020', labelText: '#124812' },  // verde
+                5: { bg: '#d8e6fa', stripe: '#7098d8', text: '#204090', labelText: '#142e6c' },  // azul
+                6: { bg: '#ecdcf8', stripe: '#a878d0', text: '#5a2090', labelText: '#40146c' },  // violeta
             },
         },
 
@@ -127,6 +128,9 @@ export function setTheme(name) {
     drawPianoRollWithPlayhead(state.pasoActual !== undefined ? state.pasoActual : -1);
     drawTimelineRuler();
     drawNoteLabels();
+
+    // 7. Avisar a los paneles que pintan colores desde JS (Motor Map, Escala…)
+    document.dispatchEvent(new CustomEvent('themechange', { detail: { theme: name } }));
 }
 
 export function toggleTheme() {

@@ -24,19 +24,17 @@
 //   Puntillo: × 1.5
 //
 // Cada pista MML → canal MIDI independiente (0, 1, 2…).
-// El usuario elige qué pista visualizar en el piano roll.
+// El MML se añade a la biblioteca MIDI y el usuario elige la pista en su panel.
 // ============================================================
-
-import { state } from './state.js';
 
 const MML_PPQN = 96;
 
 // ── Callbacks de UI ───────────────────────────────────────────────────────────
-// mml-parser no toca el DOM ni construye el grid: puebla el estado y dispara
-// onLoaded(result) / onError(msg). El entry point (midiGrid.js) gestiona la UI
-// (debug, status, bpm, selector, construir el grid del primer canal).
+// mml-parser no toca el estado, el DOM ni construye el grid: dispara
+// onLoaded(result, text) / onError(msg). El entry point (midiGrid.js) añade el
+// MML a la biblioteca MIDI.
 export const mmlCallbacks = {
-    onLoaded: null,   // (result) => void
+    onLoaded: null,   // (result, text: string, name: string) => void
     onError:  null,   // (msg: string) => void
 };
 
@@ -177,72 +175,71 @@ export function parseMMLTrackToEvents(src, channel) {
 }
 
 /**
- * Parsea texto MML y puebla el estado (rawEvents, ppqn, tempoMap, totalTicks,
- * instrumentNames, currentTimeSig, midiData). NO toca el DOM ni construye el
- * grid: dispara mmlCallbacks.onLoaded(result) para que midiGrid.js gestione la
- * UI. Si el MML no tiene pistas válidas, dispara onError y devuelve null.
+ * Parsea texto MML. FUNCIÓN PURA: no toca el estado ni el DOM (la usa la
+ * biblioteca MIDI). Cada pista va a su propio canal (0, 1, 2…). Devuelve la
+ * misma forma que parseMIDI() para que la biblioteca trate ambos igual.
  *
- * @returns {Object|null} resultado del parseo:
- *   { trackCount, bpm, ppqn, totalTicks, noteCounts, instrumentNames }  ó  null
+ * @returns {Object} { ppqn, rawEvents, tempoMap, totalTicks, instrumentNames, timeSig,
+ *                     trackCount, channelsWithNotes, bpm, noteCounts }  ó  { error }
  */
-export function loadMMLText(text) {
+export function parseMMLText(text) {
     let raw = (text || '').trim();
     if (raw.toUpperCase().startsWith('MML@')) raw = raw.slice(4);
 
     const trackTexts = raw.split(',').map(t => t.trim()).filter(t => t.length > 0);
-    if (trackTexts.length === 0) {
-        mmlCallbacks.onError?.('MML vacío o sin pistas válidas.');
-        return null;
-    }
+    if (trackTexts.length === 0) return { error: 'MML vacío o sin pistas válidas.' };
 
     // Parsear cada pista en su propio canal (0, 1, 2…)
     const parsed = trackTexts.map((t, idx) => parseMMLTrackToEvents(t, idx));
 
-    // Rellenar rawEvents global con todos los eventos mezclados
-    state.rawEvents = parsed.flatMap(p => p.events);
-    state.rawEvents.sort((a, b) => a.tick - b.tick || a.type.localeCompare(b.type));
-
-    // PPQN y ticks por paso
-    state.ppqn         = MML_PPQN;
-    state.ticksPerStep = state.ppqn / 4; // semicorchea = 24 ticks
+    // Todos los eventos mezclados, en orden temporal
+    const rawEvents = parsed.flatMap(p => p.events);
+    rawEvents.sort((a, b) => a.tick - b.tick || a.type.localeCompare(b.type));
 
     // tempoMap: arrancar en BPM de la primera pista, luego cambios ordenados
     const allChanges = parsed.flatMap(p => p.tempoChanges).sort((a, b) => a.tick - b.tick);
-    state.tempoMap = [{ tick: 0, bpm: parsed[0]?.tempo || 120 }];
+    const tempoMap = [{ tick: 0, bpm: parsed[0]?.tempo || 120 }];
     for (const tc of allChanges) {
-        if (tc.tick === 0) { state.tempoMap[0].bpm = tc.bpm; continue; }
-        if (state.tempoMap.at(-1).tick !== tc.tick) state.tempoMap.push({ tick: tc.tick, bpm: tc.bpm });
+        if (tc.tick === 0) { tempoMap[0].bpm = tc.bpm; continue; }
+        if (tempoMap.at(-1).tick !== tc.tick) tempoMap.push({ tick: tc.tick, bpm: tc.bpm });
     }
 
-    // totalTicks = duración de la pista más larga
-    state.totalTicks = Math.max(...parsed.map(p => p.totalTicks), 0);
-    state.midiData   = { ppqn: state.ppqn, totalTicks: state.totalTicks, rawEvents: state.rawEvents, tempoMap: state.tempoMap };
+    // Nombres de pista
+    const instrumentNames = parsed.map((_, i) => `MML Pista ${i + 1}`);
+    for (let i = parsed.length; i < 16; i++) instrumentNames[i] = `Canal ${i + 1}`;
 
-    // Compás 4/4 por defecto (MML no lleva info de compás)
-    state.currentTimeSig = { numerator: 4, denominator: 4, stepsPerMeasure: 16, stepsPerBeat: 4 };
-
-    // Nombres de pista para el selector de instrumento
-    state.instrumentNames = parsed.map((_, i) => `MML Pista ${i + 1}`);
-    for (let i = parsed.length; i < 16; i++) state.instrumentNames[i] = `Canal ${i + 1}`;
-
-    // Primera pista seleccionada por defecto
-    state.selectedChannel = 0;
-
-    const bpm0       = state.tempoMap[0]?.bpm || 120;
     const noteCounts = parsed.map(p => p.events.filter(e => e.type === 'noteOn').length);
 
-    const result = {
-        trackCount:      parsed.length,
-        bpm:             bpm0,
-        ppqn:            state.ppqn,
-        totalTicks:      state.totalTicks,
+    return {
+        ppqn:              MML_PPQN,
+        rawEvents,
+        tempoMap,
+        totalTicks:        Math.max(...parsed.map(p => p.totalTicks), 0),  // pista más larga
+        instrumentNames,
+        timeSig:           { numerator: 4, denominator: 4, stepsPerMeasure: 16, stepsPerBeat: 4 },  // MML no lleva compás
+        trackCount:        parsed.length,
+        channelsWithNotes: noteCounts.map((n, i) => n > 0 ? i : -1).filter(i => i >= 0),
+        bpm:               tempoMap[0]?.bpm || 120,
         noteCounts,
-        instrumentNames: state.instrumentNames,
     };
+}
 
-    // El entry point gestiona la UI (debug, status, bpm, ruler, select) y
-    // construye el grid del primer canal.
-    mmlCallbacks.onLoaded?.(result);
+/**
+ * Parsea texto MML y entrega el resultado al entry point vía
+ * mmlCallbacks.onLoaded(result, text, name), que lo añade a la biblioteca MIDI.
+ * NO toca el estado ni el DOM. Si el MML no es válido, dispara onError.
+ *
+ * @param {string} text
+ * @param {string} [name] nombre con el que aparece en la biblioteca
+ * @returns {Object|null} resultado de parseMMLText  ó  null
+ */
+export function loadMMLText(text, name = 'MML') {
+    const result = parseMMLText(text);
+    if (result.error) {
+        mmlCallbacks.onError?.(result.error);
+        return null;
+    }
+    mmlCallbacks.onLoaded?.(result, text, name);
     return result;
 }
 
@@ -271,9 +268,9 @@ export function openMMLImportModal() {
     // --- Caja interior ---
     const box = document.createElement('div');
     box.style.cssText = [
-        'background:#1e1e32', 'border:1px solid #5a5aaa', 'border-radius:10px',
+        'background:var(--c-panel)', 'border:1px solid var(--c-border3)', 'border-radius:10px',
         'padding:20px', 'width:min(660px,100%)',
-        'font-family:"Segoe UI",Tahoma,monospace', 'color:#ddd',
+        'font-family:"Segoe UI",Tahoma,monospace', 'color:var(--c-text2)',
         'box-shadow:0 0 40px rgba(90,90,170,.35)',
         'display:flex', 'flex-direction:column', 'gap:12px',
         'max-height:90vh', 'overflow-y:auto'
@@ -283,22 +280,22 @@ export function openMMLImportModal() {
     const hdr = document.createElement('div');
     hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
     hdr.innerHTML = `
-        <span style="color:#aaccff;font-weight:bold;font-size:14px;letter-spacing:2px;">
+        <span style="color:var(--c-accent);font-weight:bold;font-size:14px;letter-spacing:2px;">
             🎼 IMPORTAR MML ESTÁNDAR
         </span>
         <button onclick="closeMMLImportModal()"
-                style="background:transparent;border:1px solid #445;color:#888;
+                style="background:transparent;border:1px solid var(--c-border);color:var(--c-text3);
                        border-radius:4px;padding:2px 8px;cursor:pointer;font-size:14px;">✕</button>`;
     box.appendChild(hdr);
 
     // Panel informativo
     const info = document.createElement('div');
     info.style.cssText = [
-        'background:#13132a', 'border:1px solid #2a2a5a', 'border-radius:6px',
-        'padding:9px 12px', 'font-size:10px', 'color:#8888aa', 'line-height:1.8'
+        'background:var(--c-deep)', 'border:1px solid var(--c-border2)', 'border-radius:6px',
+        'padding:9px 12px', 'font-size:10px', 'color:var(--c-text3)', 'line-height:1.8'
     ].join(';');
     info.innerHTML = `
-        <strong style="color:#aaccff;">Comandos soportados</strong><br>
+        <strong style="color:var(--c-accent);">Comandos soportados</strong><br>
         <code>t120</code> tempo &nbsp;·&nbsp;
         <code>v100</code> volumen &nbsp;·&nbsp;
         <code>o5</code> octava &nbsp;·&nbsp;
@@ -320,8 +317,8 @@ export function openMMLImportModal() {
         'Pega aquí tu partitura MML, por ejemplo:\n' +
         'MML@l4o4t120cdefgab>c,l4o3t120e4e4e4';
     ta.style.cssText = [
-        'width:100%', 'min-height:130px', 'background:#0d0d1c', 'color:#ddeeff',
-        'border:1px solid #3a5a9a', 'border-radius:4px', 'padding:8px',
+        'width:100%', 'min-height:130px', 'background:var(--c-input)', 'color:var(--c-text)',
+        'border:1px solid var(--c-border3)', 'border-radius:4px', 'padding:8px',
         'font-size:11px', 'font-family:"Courier New",monospace',
         'resize:vertical', 'box-sizing:border-box', 'line-height:1.5'
     ].join(';');
@@ -332,8 +329,8 @@ export function openMMLImportModal() {
     const pre = document.createElement('div');
     pre.id = 'mmlGridPreview';
     pre.style.cssText = [
-        'background:#0d0d1c', 'border:1px solid #1a2a4a', 'border-radius:5px',
-        'padding:10px', 'font-size:11px', 'color:#7788aa', 'line-height:1.7',
+        'background:var(--c-input)', 'border:1px solid var(--c-border2)', 'border-radius:5px',
+        'padding:10px', 'font-size:11px', 'color:var(--c-text3)', 'line-height:1.7',
         'min-height:56px', 'white-space:pre-wrap', 'word-break:break-all',
         'max-height:140px', 'overflow-y:auto', 'font-family:"Courier New",monospace'
     ].join(';');
@@ -341,6 +338,7 @@ export function openMMLImportModal() {
     box.appendChild(pre);
 
     // Input de archivo oculto (.mml / .txt)
+    let fileName = '';   // nombre para la biblioteca si el MML viene de un archivo
     const fileIn = document.createElement('input');
     fileIn.type    = 'file';
     fileIn.accept  = '.mml,.txt';
@@ -351,6 +349,7 @@ export function openMMLImportModal() {
         const reader = new FileReader();
         reader.onload = ev => {
             ta.value = ev.target.result;
+            fileName = f.name;
             _mmlGridUpdatePreview();
         };
         reader.readAsText(f, 'utf-8');
@@ -370,22 +369,22 @@ export function openMMLImportModal() {
             'padding:7px 15px', 'cursor:pointer', 'background:transparent',
             'font-size:12px', 'font-family:inherit', 'transition:background .1s'
         ].join(';');
-        b.onmouseover = () => { b.style.background = color; b.style.color = '#111'; };
+        b.onmouseover = () => { b.style.background = color; b.style.color = 'var(--c-panel)'; };
         b.onmouseout  = () => { b.style.background = 'transparent'; b.style.color = color; };
         b.onclick = fn;
         return b;
     };
 
-    const openFileBtn = mkBtn('📂 Abrir .mml / .txt', '#8860d0', () => fileIn.click());
+    const openFileBtn = mkBtn('📂 Abrir .mml / .txt', 'var(--c-oct6)', () => fileIn.click());
     openFileBtn.style.marginRight = 'auto';
     footer.appendChild(openFileBtn);
-    footer.appendChild(mkBtn('➕ Cargar en grid', '#4a9aff', () => {
+    footer.appendChild(mkBtn('➕ Añadir a la biblioteca', 'var(--c-accent)', () => {
         const text = (document.getElementById('mmlGridInputText') || {}).value || '';
         if (!text.trim()) return;   // nada que cargar
-        loadMMLText(text);
+        loadMMLText(text, fileName || `MML pegado ${new Date().toLocaleString('es-ES')}`);
         closeMMLImportModal();
     }));
-    footer.appendChild(mkBtn('✕ Cerrar', '#555', closeMMLImportModal));
+    footer.appendChild(mkBtn('✕ Cerrar', 'var(--c-text3)', closeMMLImportModal));
     box.appendChild(footer);
 
     ov.appendChild(box);

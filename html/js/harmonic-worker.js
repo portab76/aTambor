@@ -9,7 +9,7 @@
 // vía importScripts — por eso es un worker CLÁSICO, no de tipo módulo.
 //
 // Protocolo:
-//   ← postMessage({ type:'analyze', id, channelEvents, ppqn, totalTicks, fusionStepsPerUnit })
+//   ← postMessage({ type:'analyze', id, channelEvents, ppqn, totalTicks, fusionStepsPerUnit, stepsPerMeasure })
 //   → postMessage({ type:'result', id, analysis })           (analysis puede ser null)
 //   → postMessage({ type:'error',  id, message })
 // ============================================================
@@ -41,7 +41,8 @@ self.onmessage = function (e) {
             msg.channelEvents,
             msg.ppqn,
             msg.totalTicks,
-            msg.fusionStepsPerUnit
+            msg.fusionStepsPerUnit,
+            msg.stepsPerMeasure
         );
         self.postMessage({ type: 'result', id, analysis });
     } catch (err) {

@@ -65,31 +65,69 @@ export function ledForNote(midiNote) {
 export const VEL_MIN_DEFAULT = 20;
 export const VEL_MAX_DEFAULT =  40;
 
+// Teclas del ordenador (teclado español): un piano continuo de 32 notas
+// C2–G4 sin repeticiones. Blancas en la fila de abajo, negras en la de encima,
+// con huecos donde el piano no tiene negra (mi-fa, si-do).
+//
+//   Negras:    s d   g h j   l ñ          2 3 4   6 7   9
+//   Blancas:  z x c v b n m , . -        q w e r t y u i o
+//             C2 ............... E3      F3 ............. G4
+//
+// Se evitan ` y ´ (a la derecha de P y de Ñ): en teclado español son teclas muertas.
+// Si cambias este reparto, sube _MM_KEYS_VERSION para que se aplique a quien
+// ya tenga teclas guardadas en localStorage.
 export let MOTOR_MAP = [
 
-  { note: _midiNote('A',   1), name: 'A1',  motor:  12, homePwm: 375, muted: false, key: 'a', velMin: 15, velMax: 25 },
-  { note: _midiNote('B',   1), name: 'B1',  motor:  13, homePwm: 375, muted: false, key: 's', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-
+    
     // Octava 2 (C2–B2): motores 0–11
-  { note: _midiNote('C',   2), name: 'C2',  motor:  0, homePwm: 375, muted: false, key: 'd', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('C#',  2), name: 'C#2', motor: 10, homePwm: 375, muted: false, key: 'r', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('D',   2), name: 'D2',  motor:  1, homePwm: 375, muted: false, key: 'f', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('D#',  2), name: 'D#2', motor: 11, homePwm: 375, muted: false, key: 't', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('E',   2), name: 'E2',  motor:  2, homePwm: 375, muted: false, key: 'g', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('F',   2), name: 'F2',  motor:  3, homePwm: 375, muted: false, key: 'h', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('F#',  2), name: 'F#2', motor:  7, homePwm: 375, muted: false, key: 'u', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('G',   2), name: 'G2',  motor:  4, homePwm: 375, muted: false, key: 'j', velMin: 15, velMax: 25 },
-  { note: _midiNote('G#',  2), name: 'G#2', motor:  8, homePwm: 375, muted: false, key: 'i', velMin: 15, velMax: 25 },
-  { note: _midiNote('A',   2), name: 'A2',  motor:  5, homePwm: 375, muted: false, key: 'k', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('A#',  2), name: 'A#2', motor:  9, homePwm: 375, muted: false, key: 'o', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-  { note: _midiNote('B',   2), name: 'B2',  motor:  6, homePwm: 375, muted: false, key: 'l', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
 
-   { note: _midiNote('C',   3), name: 'C3',  motor:  14, homePwm: 375, muted: false, key: 'ñ', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
-   { note: _midiNote('D',   3), name: 'D3',  motor:  15, homePwm: 375, muted: false, key: 'p', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+    
+  { note: _midiNote('C',   2), name: 'C2',  motor:  0, homePwm: 375, muted: false, key: 'z', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('C#',  2), name: 'C#2', motor:  7, homePwm: 375, muted: false, key: 's', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D',   2), name: 'D2',  motor:  1, homePwm: 375, muted: false, key: 'x', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D#',  2), name: 'D#2', motor:  8, homePwm: 375, muted: false, key: 'd', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('E',   2), name: 'E2',  motor:  2, homePwm: 375, muted: false, key: 'c', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F',   2), name: 'F2',  motor:  3, homePwm: 375, muted: false, key: 'v', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F#',  2), name: 'F#2', motor:  9, homePwm: 375, muted: false, key: 'g', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('G',   2), name: 'G2',  motor:  4, homePwm: 375, muted: false, key: 'b', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('G#',  2), name: 'G#2', motor: 10, homePwm: 375, muted: false, key: 'h', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('A',   2), name: 'A2',  motor:  5, homePwm: 375, muted: false, key: 'n', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('A#',  2), name: 'A#2', motor: 11, homePwm: 375, muted: false, key: 'j', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('B',   2), name: 'B2',  motor:  6, homePwm: 375, muted: false, key: 'm', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+
+
+  { note: _midiNote('C',   3), name: 'C3',  motor:  16, homePwm: 375, muted: false, key: ',', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('C#',  3), name: 'C#3', motor:  12, homePwm: 375, muted: false, key: 'l', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D',   3), name: 'D3',  motor:  17, homePwm: 375, muted: false, key: '.', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D#',  3), name: 'D#3', motor:  13, homePwm: 375, muted: false, key: 'ñ', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('E',   3), name: 'E3',  motor:  18, homePwm: 375, muted: false, key: '-', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F',   3), name: 'F3',  motor:  19, homePwm: 375, muted: false, key: 'q', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F#',  3), name: 'F#3', motor:  14, homePwm: 375, muted: false, key: '2', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('G',   3), name: 'G3',  motor:  20, homePwm: 375, muted: false, key: 'w', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('G#',  3), name: 'G#3', motor:  15, homePwm: 375, muted: false, key: '3', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('A',   3), name: 'A3',  motor:  21, homePwm: 375, muted: false, key: 'e', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('A#',  3), name: 'A#3', motor:  27, homePwm: 375, muted: false, key: '4', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('B',   3), name: 'B3',  motor:  22, homePwm: 375, muted: false, key: 'r', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  /*
+  { note: _midiNote('C',   4), name: 'C4',  motor:  28, homePwm: 375, muted: false, key: 't', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('C#',  4), name: 'C#4', motor:  29, homePwm: 375, muted: false, key: '6', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D',   4), name: 'D4',  motor:  23, homePwm: 375, muted: false, key: 'y', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('D#',  4), name: 'D#4', motor:  30, homePwm: 375, muted: false, key: '7', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('E',   4), name: 'E4',  motor:  24, homePwm: 375, muted: false, key: 'u', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F',   4), name: 'F4',  motor:  25, homePwm: 375, muted: false, key: 'i', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('F#',  4), name: 'F#4', motor:  31, homePwm: 375, muted: false, key: '9', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+  { note: _midiNote('G',   4), name: 'G4',  motor:  26, homePwm: 375, muted: false, key: 'o', velMin: VEL_MIN_DEFAULT, velMax: VEL_MAX_DEFAULT },
+   */
+
+
 ];
-
 // ── Persistencia en localStorage ─────────────────────────────
 const _MM_STORAGE_KEY = 'aTambor_motorMap';
+// Versión del reparto de teclas por defecto. Si la guardada es anterior, se
+// ignoran las teclas guardadas (el resto de campos se conserva) y se aplican
+// las del código.
+const _MM_KEYS_VERSION     = 2;
+const _MM_KEYS_VERSION_KEY = 'aTambor_motorMapKeysVersion';
 
 // Cargar configuración guardada al arrancar (sobreescribe los defaults)
 (function _mmLoadFromStorage() {
@@ -98,6 +136,7 @@ const _MM_STORAGE_KEY = 'aTambor_motorMap';
         if (!saved) return;
         const parsed = JSON.parse(saved);
         if (!Array.isArray(parsed) || parsed.length === 0) return;
+        const keysOutdated = Number(localStorage.getItem(_MM_KEYS_VERSION_KEY)) < _MM_KEYS_VERSION;
         // Restaurar solo los campos editables — mantener note/name del default
         parsed.forEach(saved => {
             const entry = MOTOR_MAP.find(m => m.note === saved.note);
@@ -106,10 +145,15 @@ const _MM_STORAGE_KEY = 'aTambor_motorMap';
             if (saved.led     !== undefined) entry.led     = saved.led;
             if (saved.homePwm !== undefined) entry.homePwm = saved.homePwm;
             if (saved.muted   !== undefined) entry.muted   = saved.muted;
-            if (saved.key     !== undefined) entry.key     = saved.key;
+            if (saved.key     !== undefined && !keysOutdated) entry.key = saved.key;
             if (saved.velMin  !== undefined) entry.velMin  = saved.velMin;
             if (saved.velMax  !== undefined) entry.velMax  = saved.velMax;
         });
+        if (keysOutdated) {
+            localStorage.setItem(_MM_STORAGE_KEY, JSON.stringify(MOTOR_MAP));
+            localStorage.setItem(_MM_KEYS_VERSION_KEY, String(_MM_KEYS_VERSION));
+            console.log('[motor-map] Teclas actualizadas al nuevo reparto (v' + _MM_KEYS_VERSION + ')');
+        }
         console.log('[motor-map] Configuración restaurada desde localStorage');
     } catch(e) {
         console.warn('[motor-map] Error al cargar desde localStorage:', e);
@@ -120,6 +164,8 @@ const _MM_STORAGE_KEY = 'aTambor_motorMap';
 export function _mmSaveToStorage() {
     try {
         localStorage.setItem(_MM_STORAGE_KEY, JSON.stringify(MOTOR_MAP));
+        // Las teclas guardadas a partir de ahora son del reparto actual
+        localStorage.setItem(_MM_KEYS_VERSION_KEY, String(_MM_KEYS_VERSION));
     } catch(e) {
         console.warn('[motor-map] Error al guardar en localStorage:', e);
     }
@@ -305,12 +351,7 @@ export function motorMapUI() {
     // Test: enviar un golpe al motor seleccionado (resaltado en la tabla)
     document.getElementById('mmTestBtn').addEventListener('click', () => {
         if (_mmSelectedIdx === null) return;
-        const m = MOTOR_MAP[_mmSelectedIdx];
-        const hit  = 80;
-        const gap  = 150;
-        const vel  = _mmMidVel(m);   // fuerza media del rango del motor
-        const cmd  = `e; m ${m.motor}; o ${m.homePwm}; t ${hit}; v ${vel}; t${gap}; v 0; p;`;
-        sendCommand(cmd);
+        mmTestHit(MOTOR_MAP[_mmSelectedIdx]);
     });
 }
 
@@ -386,19 +427,71 @@ export function toggleMotorMapPanel() {
     toggleMotorEscalaPanel();
 }
 
-// ── Colores arcoíris por octava ───────────────────────────────
+// ── Colores arcoíris por octava (uno por tema) ────────────────
+// bg: fila normal · hover/sel: fila con ratón / seleccionada · key: tecla blanca mapeada
 const _MM_OCT_COLORS = {
-    1: { bg: '#1a0505', border: '#8b1a1a', text: '#ff6666', stripe: '#6b0000' },
-    2: { bg: '#1a0e05', border: '#8b4a1a', text: '#ff9944', stripe: '#7a3000' },
-    3: { bg: '#1a1a05', border: '#7a7a1a', text: '#dddd44', stripe: '#5a5a00' },
-    4: { bg: '#051a05', border: '#1a6a1a', text: '#44dd44', stripe: '#0a4a0a' },
-    5: { bg: '#050e1a', border: '#1a4a8b', text: '#4488ff', stripe: '#0a2a6a' },
-    6: { bg: '#0e051a', border: '#4a1a8b', text: '#bb66ff', stripe: '#3a0a6a' },
+    dark: {
+        1: { bg: '#1a0505', hover: '#261010', sel: '#331414', key: '#2a0c0c', border: '#8b1a1a', text: '#ff6666', stripe: '#6b0000' },
+        2: { bg: '#1a0e05', hover: '#26170c', sel: '#331f10', key: '#2a180a', border: '#8b4a1a', text: '#ff9944', stripe: '#7a3000' },
+        3: { bg: '#1a1a05', hover: '#26260c', sel: '#333310', key: '#2a2a0a', border: '#7a7a1a', text: '#dddd44', stripe: '#5a5a00' },
+        4: { bg: '#051a05', hover: '#0c260c', sel: '#103310', key: '#0a2a0a', border: '#1a6a1a', text: '#44dd44', stripe: '#0a4a0a' },
+        5: { bg: '#050e1a', hover: '#0c1726', sel: '#101f33', key: '#0a182a', border: '#1a4a8b', text: '#4488ff', stripe: '#0a2a6a' },
+        6: { bg: '#0e051a', hover: '#170c26', sel: '#1f1033', key: '#180a2a', border: '#4a1a8b', text: '#bb66ff', stripe: '#3a0a6a' },
+    },
+    light: {
+        1: { bg: '#fff0f0', hover: '#ffe0e0', sel: '#ffd0d0', key: '#ffe0e0', border: '#e08888', text: '#a02020', stripe: '#c04040' },
+        2: { bg: '#fff4e8', hover: '#ffe8d0', sel: '#ffdcb8', key: '#ffe8d0', border: '#e0a868', text: '#a05a10', stripe: '#c08040' },
+        3: { bg: '#fdfbe4', hover: '#fbf6c8', sel: '#f6eea8', key: '#fbf6c8', border: '#c8c060', text: '#807410', stripe: '#a8a040' },
+        4: { bg: '#eef8ee', hover: '#dcf0dc', sel: '#c8e8c8', key: '#dcf0dc', border: '#78c078', text: '#206020', stripe: '#50a050' },
+        5: { bg: '#ecf2fc', hover: '#d8e6fa', sel: '#c4d8f6', key: '#d8e6fa', border: '#7098d8', text: '#204090', stripe: '#5078c0' },
+        6: { bg: '#f6eefc', hover: '#ecdcf8', sel: '#e0c8f4', key: '#ecdcf8', border: '#a878d0', text: '#5a2090', stripe: '#8858b0' },
+    },
 };
+
+// Colores neutros (teclas/celdas sin motor asignado)
+const _MM_NEUTRAL = {
+    dark:  { white: '#0e0e1e', whiteLine: '#2a2a4a', black: '#111111', blackLine: '#333333', dim: '#444444', cellBg: '#111111', cellBorder: '#333333' },
+    light: { white: '#ffffff', whiteLine: '#c0c4d8', black: '#4a4a5a', blackLine: '#2a2a3a', dim: '#9090a8', cellBg: '#f0f2f8', cellBorder: '#c0c4d8' },
+};
+
+function _mmTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
 
 export function _mmOctaveColor(midiNote) {
     const oct = Math.max(1, Math.min(6, Math.floor(midiNote / 12) - 1));
-    return _MM_OCT_COLORS[oct] || _MM_OCT_COLORS[4];
+    const pal = _MM_OCT_COLORS[_mmTheme()];
+    return pal[oct] || pal[4];
+}
+
+// Re-render al cambiar de tema si el panel está abierto
+document.addEventListener('themechange', () => {
+    if (state.motorEscalaPanelOpen) _renderMotorMapPanelRows();
+});
+
+// ── Escala (transposición) ────────────────────────────────────
+// Cada fila es un servo físico con su nota "de fábrica" (m.note). Con la escala
+// desplazada ese servo toca m.note + transposeOffset, igual que en motorForNote,
+// el secuenciador y los LEDs: el panel muestra, colorea y hace sonar esa nota.
+export function mmSoundingNote(entry) {
+    return entry.note + (state.transposeOffset || 0);
+}
+
+const _MM_NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+function _mmNoteName(n) { return _MM_NOTE_NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1); }
+
+// ── Sonido de las teclas del panel ───────────────────────────
+// Canal propio de MIDI.js: soltar una tecla no corta la misma nota de la
+// reproducción (canal 0) ni de la escucha de la biblioteca (canal 15).
+const _MM_AUDIO_CH = 14;
+
+/** Prepara el canal de las teclas; false si MIDI.js aún no puede sonar. */
+function _mmAudioReady() {
+    if (!state.soundfontLoaded || !MIDI.noteOn) return false;
+    // MIDI.js asigna a cada canal el instrumento con su número (14 → no cargado):
+    // usar el del canal 0 (el soundfont cargado)
+    MIDI.programChange?.(_MM_AUDIO_CH, MIDI.channels?.[0]?.instrument ?? 0);
+    return true;
 }
 
 // ── Teclado miniatura ─────────────────────────────────────────
@@ -406,10 +499,14 @@ function _renderMiniKeyboard() {
     const canvas = document.getElementById('mmMiniKeyboard');
     if (!canvas) return;
 
-    const mappedNotes = new Set(MOTOR_MAP.map(m => m.note));
+    // Notas que suenan con la escala actual (nota de fábrica + desplazamiento)
+    const allNotes    = MOTOR_MAP.map(mmSoundingNote);
+    const mappedNotes = new Set(allNotes);
+    // Nota que suena → tecla del ordenador que la toca (se pinta en la tecla)
+    const keyOfNote = new Map();
+    MOTOR_MAP.forEach(m => { if (m.key) keyOfNote.set(mmSoundingNote(m), m.key.toUpperCase()); });
 
-    // Rango: desde la nota más grave a la más aguda del MOTOR_MAP
-    const allNotes = MOTOR_MAP.map(m => m.note);
+    // Rango: desde la nota más grave a la más aguda que tocan los servos
     if (allNotes.length === 0) return;
     const minNote = Math.min(...allNotes);
     const maxNote = Math.max(...allNotes);
@@ -423,8 +520,8 @@ function _renderMiniKeyboard() {
 
     const W = canvas.parentElement.clientWidth || 600;
     const keyW = Math.max(8, Math.floor(W / whiteNotes.length));
-    const keyH = 48;
-    const blackH = 28;
+    const keyH = 70;
+    const blackH = 40;
     const blackW = Math.max(5, Math.floor(keyW * 0.6));
 
     canvas.width  = whiteNotes.length * keyW;
@@ -434,6 +531,7 @@ function _renderMiniKeyboard() {
 
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const neutral = _MM_NEUTRAL[_mmTheme()];
 
     // Mapa nota → posición X de la tecla blanca
     const whiteX = {};
@@ -445,8 +543,8 @@ function _renderMiniKeyboard() {
         const col = _mmOctaveColor(n);
         const mapped = mappedNotes.has(n);
 
-        ctx.fillStyle   = mapped ? col.bg.replace('05', '18').replace('0a', '22') : '#0e0e1e';
-        ctx.strokeStyle = mapped ? col.border : '#2a2a4a';
+        ctx.fillStyle   = mapped ? col.key : neutral.white;
+        ctx.strokeStyle = mapped ? col.border : neutral.whiteLine;
         ctx.lineWidth   = 1;
         ctx.fillRect(x + 1, 0, keyW - 2, keyH);
         ctx.strokeRect(x + 1, 0, keyW - 2, keyH);
@@ -457,14 +555,20 @@ function _renderMiniKeyboard() {
             ctx.fillRect(x + 2, keyH - 6, keyW - 4, 5);
         }
 
-        // Etiqueta C en cada Do
-        if (n % 12 === 0 && keyW >= 10) {
-            const oct = Math.floor(n / 12) - 1;
-            ctx.fillStyle   = mapped ? col.text : '#444';
-            ctx.font        = `bold ${Math.min(9, keyW - 2)}px monospace`;
-            ctx.textAlign   = 'center';
-            ctx.textBaseline = 'bottom';
-            ctx.fillText(`C${oct}`, x + keyW / 2, keyH - 7);
+        // Zona libre bajo las teclas negras: letra del ordenador arriba,
+        // nombre de la nota (con octava) abajo, sobre la franja de color.
+        ctx.textAlign    = 'center';
+        ctx.textBaseline = 'middle';
+        const letter = keyOfNote.get(n);
+        if (letter && keyW >= 10) {
+            ctx.fillStyle = col.text;
+            ctx.font      = `bold ${Math.min(14, keyW - 2)}px monospace`;
+            ctx.fillText(letter, x + keyW / 2, blackH + 7);
+        }
+        if (keyW >= 18) {
+            ctx.fillStyle = mapped ? col.text : neutral.dim;
+            ctx.font      = `${n % 12 === 0 ? 'bold ' : ''}10px monospace`;
+            ctx.fillText(_mmNoteName(n), x + keyW / 2, keyH - 11);
         }
     });
 
@@ -480,8 +584,8 @@ function _renderMiniKeyboard() {
         const col    = _mmOctaveColor(n);
         const mapped = mappedNotes.has(n);
 
-        ctx.fillStyle   = mapped ? col.stripe : '#111';
-        ctx.strokeStyle = mapped ? col.border : '#333';
+        ctx.fillStyle   = mapped ? col.stripe : neutral.black;
+        ctx.strokeStyle = mapped ? col.border : neutral.blackLine;
         ctx.lineWidth   = 1;
         ctx.fillRect(x, 0, blackW, blackH);
         ctx.strokeRect(x, 0, blackW, blackH);
@@ -489,6 +593,21 @@ function _renderMiniKeyboard() {
         if (mapped) {
             ctx.fillStyle = col.text;
             ctx.fillRect(x + 2, blackH - 5, blackW - 4, 4);
+        }
+
+        // Letra arriba y nombre de la nota debajo, en blanco sobre la negra
+        ctx.textAlign    = 'center';
+        ctx.textBaseline = 'middle';
+        const letter = keyOfNote.get(n);
+        if (letter && blackW >= 8) {
+            ctx.fillStyle = '#ffffff';
+            ctx.font      = `bold ${Math.min(12, blackW - 2)}px monospace`;
+            ctx.fillText(letter, x + blackW / 2, 11);
+        }
+        if (blackW >= 22) {
+            ctx.fillStyle = mapped ? 'rgba(255,255,255,0.85)' : neutral.dim;
+            ctx.font      = '9px monospace';
+            ctx.fillText(_mmNoteName(n), x + blackW / 2, 26);
         }
     }
 
@@ -501,6 +620,10 @@ function _renderMiniKeyboard() {
     canvas._blackH      = blackH;
     canvas._minNote     = minNote;
     canvas._maxNote     = maxNote;
+
+    // Teclas del ordenador mantenidas: se repintan en cada render (hover,
+    // re-render de la tabla…) para que sigan marcadas mientras estén pulsadas.
+    _mmPressedNotes.forEach(note => _mmPaintKey(canvas, note, true));
 
     // Registrar eventos solo una vez
     if (!canvas._eventsRegistered) {
@@ -548,100 +671,279 @@ export function _renderMotorMapPanelRows() {
     const tbody = document.getElementById('motorMapPanelTbody');
     if (!tbody) return;
 
+    // tbody sobrevive a los re-renders (solo se vacía), así que el listener
+    // delegado de Enter se registra una única vez.
+    if (!tbody._mmEnterNav) {
+        tbody.addEventListener('keydown', _mmPanelInputKeydown);
+        tbody._mmEnterNav = true;
+    }
+
     tbody.innerHTML = '';
+    const neutral = _MM_NEUTRAL[_mmTheme()];
     MOTOR_MAP.forEach((m, i) => {
         const tr  = document.createElement('tr');
         const pca = Math.floor(m.motor / 16);
         const ch  = m.motor % 16;
         const sel = _mmPanelSelectedIdx === i;
-        const col = _mmOctaveColor(m.note);
+        const sounding = mmSoundingNote(m);           // nota que toca con la escala actual
+        const col = _mmOctaveColor(sounding);
 
         tr.style.cursor     = 'pointer';
         tr.style.borderLeft = `3px solid ${col.border}`;
-        tr.style.background = sel ? col.bg.replace('05','20').replace('0a','28') : col.bg;
+        tr.style.background = sel ? col.sel : col.bg;
 
         if (sel) tr.classList.add('mm-selected');
 
-        tr.addEventListener('click', () => {
-            _mmPanelSelectedIdx = i;
-            _renderMotorMapPanelRows();
-            _renderMiniKeyboard();
-        });
+        tr.addEventListener('click', () => _mmSelectRow(i, false));
         tr.addEventListener('mouseenter', () => {
-            tr.style.background = col.bg.replace('05','15').replace('0a','22');
-            _mmHighlightKey(m.note, true);
+            tr.style.background = col.hover;
+            _mmHighlightKey(sounding, true);
         });
         tr.addEventListener('mouseleave', () => {
-            tr.style.background = sel ? col.bg.replace('05','20').replace('0a','28') : col.bg;
-            _mmHighlightKey(m.note, false);
+            tr.style.background = sel ? col.sel : col.bg;
+            _mmHighlightKey(sounding, false);
         });
 
         tr.style.opacity = m.muted ? '0.4' : '1';
-        const keyLabel = m.key || '·';
+        const keyLabel = m.key ? m.key.toUpperCase() : '·';
         const { min: vMin, max: vMax } = _mmVelRange(m);
+        // Con la escala desplazada: nota que suena + la de fábrica en pequeño
+        const shifted = sounding !== m.note;
+        const factory = shifted
+            ? ` <span style="font-weight:normal;font-size:10px;color:${neutral.dim};" title="Nota de fábrica de este servo">‹${m.name}›</span>`
+            : '';
+        // Columnas: ▶ | Nota | Tecla | Motor | PCA/ch | HomePWM | Vmín | Vmáx | Mute
+        // Los campos numéricos pasan por _mmPanelEdit (guarda + golpe de prueba).
         tr.innerHTML = `
-            <td style="color:${col.text};font-size:11px;">${m.note}</td>
-            <td style="font-weight:bold;color:${col.text};">${m.name}</td>
+            <td><button class="mm-hit-btn" title="Golpe de prueba (Espacio)"
+                onmousedown="event.preventDefault();"
+                onclick="event.stopPropagation();_mmRowHit(${i});">▶</button></td>
+            <td style="font-weight:bold;color:${col.text};white-space:nowrap;cursor:pointer;"
+                title="MIDI ${sounding} · click = golpe de prueba"
+                onclick="event.stopPropagation();_mmRowHit(${i});">${shifted ? _mmNoteName(sounding) : m.name}${factory}</td>
+            <td id="mm-key-cell-${i}">
+                <span style="display:inline-block;min-width:16px;padding:0 5px;text-align:center;
+                             background:${m.key ? col.bg : neutral.cellBg};
+                             border:1px solid ${m.key ? col.border : neutral.cellBorder};
+                             border-radius:4px;font-family:monospace;font-size:12px;font-weight:bold;
+                             color:${m.key ? col.text : neutral.dim};cursor:pointer;
+                             user-select:none;"
+                      title="Click para asignar tecla"
+                      onclick="event.stopPropagation();_mmListenForKey(${i}, this);">${keyLabel}</span>
+            </td>
             <td><input class="mm-input" type="number" value="${m.motor}" min="0" max="127"
+                data-row="${i}" data-field="motor"
                 title="Motor ESP32"
-                onchange="_mmEdit(${i}, 'motor', parseInt(this.value));_renderMotorMapPanelRows();"
+                onchange="_mmPanelEdit(${i}, 'motor', parseInt(this.value));"
                 onclick="event.stopPropagation();"></td>
+            <td style="color:${col.text};font-family:monospace;font-size:11px;font-weight:600;white-space:pre;">PCA${pca}/ch${String(ch).padStart(2, ' ')}</td>
             <td><input class="mm-input" type="number" value="${m.homePwm}" min="150" max="600"
-                onchange="_mmEdit(${i}, 'homePwm', parseInt(this.value));_renderMotorMapPanelRows();"
+                data-row="${i}" data-field="homePwm"
+                onchange="_mmPanelEdit(${i}, 'homePwm', parseInt(this.value));"
                 onclick="event.stopPropagation();"></td>
             <td><input class="mm-input" type="number" value="${vMin}" min="1" max="100"
+                data-row="${i}" data-field="velMin"
                 title="Fuerza mínima del golpe para este motor (1-100)"
-                onchange="_mmEdit(${i}, 'velMin', parseInt(this.value));_renderMotorMapPanelRows();"
+                onchange="_mmPanelEdit(${i}, 'velMin', parseInt(this.value));"
                 onclick="event.stopPropagation();"></td>
             <td><input class="mm-input" type="number" value="${vMax}" min="1" max="100"
+                data-row="${i}" data-field="velMax"
                 title="Fuerza máxima del golpe para este motor (1-100)"
-                onchange="_mmEdit(${i}, 'velMax', parseInt(this.value));_renderMotorMapPanelRows();"
+                onchange="_mmPanelEdit(${i}, 'velMax', parseInt(this.value));"
                 onclick="event.stopPropagation();"></td>
-            <td style="color:${col.border};font-size:10px;">PCA${pca}/ch${ch}</td>
             <td style="text-align:center;">
                 <input type="checkbox" ${m.muted ? 'checked' : ''}
                     title="Silenciar este motor y nota"
                     onchange="_mmEdit(${i}, 'muted', this.checked);_renderMotorMapPanelRows();_renderMotorMapRows();"
                     onclick="event.stopPropagation();">
-            </td>
-            <td style="text-align:center;" id="mm-key-cell-${i}">
-                <span style="display:inline-block;min-width:22px;padding:2px 6px;
-                             background:${m.key ? col.bg : '#111'};
-                             border:1px solid ${m.key ? col.border : '#333'};
-                             border-radius:4px;font-family:monospace;font-size:12px;
-                             color:${m.key ? col.text : '#444'};cursor:pointer;
-                             user-select:none;"
-                      title="Click para asignar tecla"
-                      onclick="event.stopPropagation();_mmListenForKey(${i}, this);">
-                    ${keyLabel}
-                </span>
             </td>`;
         tbody.appendChild(tr);
     });
 
+    // Resumen de la Escala visible aunque la sección esté plegada
+    const sum = document.getElementById('mmEscalaSummary');
+    if (sum) {
+        const off = state.transposeOffset || 0;
+        sum.textContent = off ? `(${off > 0 ? '+' : ''}${off})` : '';
+    }
+
     _renderMiniKeyboard();
 }
 
+// Enter en un campo numérico de la tabla: confirma el valor y pasa el foco
+// a la misma columna de la fila de abajo (Shift+Enter → fila de arriba).
+// En la última/primera fila confirma y deja el foco en la misma celda.
+function _mmPanelInputKeydown(e) {
+    if (e.key !== 'Enter') return;
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement) || !input.dataset.field) return;
+    e.preventDefault();
+
+    const tbody = e.currentTarget;
+    const field = input.dataset.field;
+    const row   = parseInt(input.dataset.row, 10);
+
+    // blur() dispara el 'change' si el valor cambió → _mmEdit + re-render
+    // síncrono, que sustituye todos los inputs; por eso se busca el destino después.
+    input.blur();
+
+    let target = row + (e.shiftKey ? -1 : 1);
+    if (target < 0 || target >= MOTOR_MAP.length) target = row;
+    const next = tbody.querySelector(`input[data-field="${field}"][data-row="${target}"]`);
+    if (next) {
+        next.focus();
+        next.select();
+    }
+}
+
+// ── Prueba rápida de motores ──────────────────────────────────
+
+/** Marca la fila idx como seleccionada sin re-renderizar la tabla. */
+function _mmSelectRow(idx, scroll) {
+    _mmPanelSelectedIdx = idx;
+    const rows = document.querySelectorAll('#motorMapPanelTbody tr');
+    rows.forEach((tr, i) => tr.classList.toggle('mm-selected', i === idx));
+    if (scroll && rows[idx]) rows[idx].scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Golpe de prueba del motor de la fila idx: selecciona la fila, suena la nota
+ * por MIDI.js, golpea (mmTestHit: respeta Mute y Vmín/Vmáx), ilumina la tecla
+ * del mini teclado y hace parpadear la fila.
+ */
+function _mmHitEntry(idx, scroll = true) {
+    const entry = MOTOR_MAP[idx];
+    if (!entry) return;
+    _mmSelectRow(idx, scroll);
+    const note = mmSoundingNote(entry);
+    if (!entry.muted && _mmAudioReady()) {
+        MIDI.noteOff(_MM_AUDIO_CH, note, 0);
+        MIDI.noteOn(_MM_AUDIO_CH, note, velEsp32ToGrid(_mmMidVel(entry)), 0);
+        setTimeout(() => MIDI.noteOff(_MM_AUDIO_CH, note, 0), 250);
+    }
+    mmTestHit(entry);
+    _mmHighlightKey(note, true);
+    const tr = document.querySelectorAll('#motorMapPanelTbody tr')[idx];
+    if (tr) {
+        tr.classList.remove('mm-hit');
+        void tr.offsetWidth;            // reiniciar la animación si ya estaba
+        tr.classList.add('mm-hit');
+    }
+}
+
+/** ▶ de la fila / click en el nombre de la nota. */
+export function _mmRowHit(idx) {
+    _mmHitEntry(idx, false);
+}
+
+/**
+ * Edición de un campo numérico de la tabla: guarda (con historial), re-render
+ * y, si "Golpe al editar" está marcado, golpe de prueba para oír el cambio.
+ */
+export function _mmPanelEdit(idx, field, value) {
+    if (Number.isNaN(value)) { _renderMotorMapPanelRows(); return; }
+    _mmEdit(idx, field, value);
+    _mmPanelSelectedIdx = idx;
+    _renderMotorMapPanelRows();
+    if (document.getElementById('mmAutoTest')?.checked) _mmHitEntry(idx, false);
+}
+
+// Barrido: golpea los motores uno tras otro (comprobar cableado / PCA).
+let _mmSweep = null;   // { order: [idx], pos, timer }
+
+function _mmSweepOrder(scope) {
+    let idxs = MOTOR_MAP.map((_, i) => i)
+        .filter(i => !MOTOR_MAP[i].muted && MOTOR_MAP[i].motor < 99);
+    if (scope === 'pca0' || scope === 'pca1') {
+        const pca = scope === 'pca0' ? 0 : 1;
+        idxs = idxs.filter(i => Math.floor(MOTOR_MAP[i].motor / 16) === pca);
+    }
+    // Por nota (de grave a agudo) o por número de motor (orden de cableado)
+    const byNote = scope === 'notes';
+    return idxs.sort((a, b) => byNote
+        ? MOTOR_MAP[a].note - MOTOR_MAP[b].note
+        : MOTOR_MAP[a].motor - MOTOR_MAP[b].motor);
+}
+
+function _mmSweepUI(running, text) {
+    const btn = document.getElementById('mmSweepBtn');
+    const st  = document.getElementById('mmSweepStatus');
+    if (btn) {
+        btn.textContent = running ? '■ Parar' : '▶ Probar todos';
+        btn.classList.toggle('btn-active', running);
+    }
+    if (st) st.textContent = text || '';
+}
+
+export function mmSweepStop() {
+    if (!_mmSweep) return;
+    clearTimeout(_mmSweep.timer);
+    _mmSweep = null;
+    _mmSweepUI(false, '');
+}
+
+export function mmSweepToggle() {
+    if (_mmSweep) { mmSweepStop(); return; }
+    const scope = document.getElementById('mmSweepScope')?.value || 'motors';
+    const msIn  = parseInt(document.getElementById('mmSweepMs')?.value, 10);
+    // Nunca más rápido que un ciclo completo de golpe + retracción
+    const minMs = HIT_MS + RETRACT_MS + 20;
+    const ms    = Math.max(minMs, Math.min(5000, Number.isFinite(msIn) ? msIn : 400));
+    const order = _mmSweepOrder(scope);
+    if (order.length === 0) { _mmSweepUI(false, 'No hay motores en ese grupo'); return; }
+
+    _mmSweep = { order, pos: 0, timer: null };
+    const step = () => {
+        if (!_mmSweep) return;
+        if (!state.motorEscalaPanelOpen || _mmSweep.pos >= order.length) { mmSweepStop(); return; }
+        const idx = order[_mmSweep.pos++];
+        const m   = MOTOR_MAP[idx];
+        _mmHitEntry(idx, true);
+        _mmSweepUI(true, `${_mmSweep.pos}/${order.length} · ${_mmNoteName(mmSoundingNote(m))} · motor ${m.motor} (PCA${Math.floor(m.motor / 16)}/ch${m.motor % 16})`);
+        _mmSweep.timer = setTimeout(step, ms);
+    };
+    step();
+}
+
+// Sección Escala plegable (se recuerda entre sesiones)
+const _MM_ESCALA_KEY = 'aTambor_escalaCollapsed';
+
+function _mmApplyEscalaCollapsed(collapsed) {
+    const body  = document.getElementById('mmEscalaBody');
+    const arrow = document.getElementById('mmEscalaArrow');
+    if (body)  body.style.display = collapsed ? 'none' : '';
+    if (arrow) arrow.textContent  = collapsed ? '▸' : '▾';
+}
+
+export function mmToggleEscala() {
+    const collapsed = document.getElementById('mmEscalaBody')?.style.display !== 'none';
+    _mmApplyEscalaCollapsed(collapsed);
+    try { localStorage.setItem(_MM_ESCALA_KEY, collapsed ? '1' : '0'); } catch (_) {}
+    _renderMiniKeyboard();
+}
+
+try { _mmApplyEscalaCollapsed(localStorage.getItem(_MM_ESCALA_KEY) === '1'); } catch (_) {}
+
+// Handlers inline del HTML (index.html y filas de la tabla)
+Object.assign(window, { _mmRowHit, _mmPanelEdit, mmSweepToggle, mmSweepStop, mmToggleEscala });
+
+// `note` es la nota que suena (el teclado se dibuja con la escala aplicada)
 function _mmFireNote(canvas, note) {
     canvas._lastPlayedNote = note;
 
-    // 1. Sonido MIDI virtual
-    if (MIDI.noteOn) {
-        MIDI.noteOff(0, note, 0);   // cortar nota anterior si sigue sonando
-        MIDI.noteOn(0, note, 90, 0);
-        setTimeout(() => MIDI.noteOff(0, note, 0), 250);
+    // 1. Sonido MIDI virtual (canal propio de las teclas)
+    if (_mmAudioReady()) {
+        MIDI.noteOff(_MM_AUDIO_CH, note, 0);   // cortar nota anterior si sigue sonando
+        MIDI.noteOn(_MM_AUDIO_CH, note, 90, 0);
+        setTimeout(() => MIDI.noteOff(_MM_AUDIO_CH, note, 0), 250);
     }
 
-    // 2. Motor ESP32 (solo si tiene motor asignado)
-    const entry = MOTOR_MAP.find(m => m.note === note);
-    if (entry) {
-        const vel = _mmMidVel(entry);   // fuerza media del rango del motor
-        const cmd = `e; m ${entry.motor}; o ${entry.homePwm}; t 80; v ${vel}; t150; v 0; p;`;
-        sendCommand(cmd);
-    }
+    // 2. Motor ESP32: el servo que toca esa nota con la escala actual
+    const entry = motorForNote(note);
+    mmTestHit(entry);   // respeta Mute y Vmín/Vmáx
 
     // 3. Seleccionar fila en la tabla
-    const idx = MOTOR_MAP.findIndex(m => m.note === note);
+    const idx = entry ? MOTOR_MAP.indexOf(entry) : -1;
     if (idx >= 0) {
         _mmPanelSelectedIdx = idx;
         // Actualizar tabla sin re-renderizar el teclado (evita parpadeo durante glissando)
@@ -686,38 +988,41 @@ function _mmHighlightKey(note, on) {
     if (!canvas || !canvas._whiteNotes) return;
     // Re-render completo es suficientemente rápido para este tamaño
     _renderMiniKeyboard();
-    if (!on) return;
+    if (on) _mmPaintKey(canvas, note, false);
+}
 
+// Notas que suenan de las teclas del ordenador mantenidas (tecla → nota)
+const _mmPressedNotes = new Map();
+
+/**
+ * Sombrea una tecla del mini teclado sobre lo ya dibujado.
+ * pressed = tecla del ordenador mantenida: sombreado más fuerte y contorno.
+ */
+function _mmPaintKey(canvas, note, pressed) {
     const BLACK_SEMITONES = new Set([1, 3, 6, 8, 10]);
     const ctx = canvas.getContext('2d');
     const col = _mmOctaveColor(note);
-    const isBlack = BLACK_SEMITONES.has(note % 12);
-
-    if (!isBlack) {
-        const x = canvas._whiteX[note];
-        if (x === undefined) return;
-        ctx.fillStyle = col.text + '55';
-        ctx.fillRect(x + 1, 0, canvas._keyW - 2, canvas._keyH);
+    let x, w, h;
+    if (!BLACK_SEMITONES.has(note % 12)) {
+        if (canvas._whiteX[note] === undefined) return;
+        x = canvas._whiteX[note] + 1;
+        w = canvas._keyW - 2;
+        h = canvas._keyH;
     } else {
         let prevWhite = note - 1;
         while (BLACK_SEMITONES.has(prevWhite % 12)) prevWhite--;
-        const x = canvas._whiteX[prevWhite];
-        if (x === undefined) return;
-        const bx = x + canvas._keyW - Math.floor(canvas._blackW / 2);
-        ctx.fillStyle = col.text + '66';
-        ctx.fillRect(bx, 0, canvas._blackW, canvas._blackH);
+        if (canvas._whiteX[prevWhite] === undefined) return;
+        x = canvas._whiteX[prevWhite] + canvas._keyW - Math.floor(canvas._blackW / 2);
+        w = canvas._blackW;
+        h = canvas._blackH;
     }
-}
-
-export function _mmPanelTest() {
-    if (_mmPanelSelectedIdx === null) {
-        alert('Selecciona una fila de la tabla primero.');
-        return;
+    ctx.fillStyle = col.text + (pressed ? '77' : '55');
+    ctx.fillRect(x, 0, w, h);
+    if (pressed) {
+        ctx.strokeStyle = col.text;
+        ctx.lineWidth   = 3;
+        ctx.strokeRect(x + 1.5, 1.5, w - 3, h - 3);
     }
-    const m   = MOTOR_MAP[_mmPanelSelectedIdx];
-    const vel = _mmMidVel(m);   // fuerza media del rango del motor
-    const cmd = `e; m ${m.motor}; o ${m.homePwm}; t 80; v ${vel}; t150; v 0; p;`;
-    sendCommand(cmd);
 }
 
 // ============================================================
@@ -764,6 +1069,23 @@ export function _mmMidVel(entry) {
     return Math.round((min + max) / 2);
 }
 
+/**
+ * Golpe de prueba único de un motor (click en etiquetas, mini teclado, Test,
+ * chips de Notas y de Acordes). ÚNICO punto que construye este comando, para
+ * que todos respeten los mismos límites de seguridad:
+ *   - Mute del motor → no golpea.
+ *   - Motor no asignado (>= 99, igual que el secuenciador) → no golpea.
+ *   - Fuerza = punto medio de [velMin, velMax] del motor (escala ESP32 1-100).
+ *   - Ciclo completo HIT_MS + RETRACT_MS, volviendo a v 0.
+ * @returns {boolean} true si se envió el golpe.
+ */
+export function mmTestHit(entry) {
+    if (!entry || typeof entry.motor !== 'number' || entry.motor >= 99 || entry.muted) return false;
+    const vel = _mmMidVel(entry);
+    sendCommand(`e; m ${entry.motor}; o ${entry.homePwm}; t ${HIT_MS}; v ${vel}; t ${RETRACT_MS}; v 0; p;`);
+    return true;
+}
+
 // ── Conversión de escalas grid ↔ ESP32 ───────────────────────
 // El grid guarda la velocity en escala MIDI 0-127 (estándar, lo que usan export,
 // heat, interpretación…). Los motores y el Motor Map razonan en escala ESP32
@@ -793,16 +1115,34 @@ export function velMaxGridForNote(midiNote) {
     return Math.round(max / 100 * 127);
 }
 
-// Envía NoteOn: establece home, luego N motor vel (fuerza media del rango del motor)
+// Nota que está sonando por MIDI.js para cada servo pulsado con su tecla: el
+// NoteOff suelta esa misma aunque la escala cambie con la tecla pulsada.
+const _mmHeldSound = new Map();   // entry → nota MIDI
+
+// Envía NoteOn: establece home, luego N motor vel (fuerza media del rango del motor).
+// También suena por MIDI.js (nota con la escala aplicada, canal propio) con la
+// misma fuerza, sostenida hasta el NoteOff.
 function _mmNoteOn(entry) {
     if (entry.muted) return;
     const vel = _mmMidVel(entry);
     sendCommand(`m ${entry.motor}; o ${entry.homePwm}; N ${entry.motor} ${vel};`);
+    if (_mmAudioReady()) {
+        const prev = _mmHeldSound.get(entry);
+        if (prev !== undefined) MIDI.noteOff(_MM_AUDIO_CH, prev, 0);   // repulsada antes del NoteOff
+        const note = mmSoundingNote(entry);
+        MIDI.noteOn(_MM_AUDIO_CH, note, velEsp32ToGrid(vel), 0);
+        _mmHeldSound.set(entry, note);
+    }
 }
 
-// Envía NoteOff: devuelve el motor a home
+// Envía NoteOff: devuelve el motor a home y suelta la nota de MIDI.js
 function _mmNoteOff(entry) {
     sendCommand(`F ${entry.motor};`);
+    const note = _mmHeldSound.get(entry);
+    if (note !== undefined) {
+        if (MIDI.noteOff) MIDI.noteOff(_MM_AUDIO_CH, note, 0);
+        _mmHeldSound.delete(entry);
+    }
 }
 
 // Libera todos los motores activos — llamado al perder foco o cerrar panel
@@ -815,6 +1155,7 @@ export function _mmReleaseAllNotes() {
     });
     _mmNoteOffTimers.clear();
     _mmKeyDownTime.clear();
+    if (_mmPressedNotes.size) { _mmPressedNotes.clear(); _renderMiniKeyboard(); }
 
     if (_mmActiveKeys.size === 0) return;
     _mmActiveKeys.forEach(k => {
@@ -825,15 +1166,20 @@ export function _mmReleaseAllNotes() {
 }
 
 // Inicia el modo escucha en una celda: la próxima tecla pulsada se asigna al motor i
+// true mientras una celda Key espera la tecla a asignar (la navegación no actúa)
+let _mmListening = false;
+
 export function _mmListenForKey(i, cellEl) {
+    _mmListening = true;
     cellEl.textContent = '…';
-    cellEl.style.background = '#2a2a5a';
+    cellEl.style.background = 'var(--c-accent-bg)';
     cellEl.style.outline    = '2px solid #4488ff';
 
     const handler = (e) => {
         e.preventDefault();
         e.stopPropagation();
         document.removeEventListener('keydown', handler, true);
+        _mmListening = false;
 
         if (e.key === 'Escape') {
             // Borrar asignación
@@ -889,11 +1235,10 @@ export function _mmListenForKey(i, cellEl) {
         const entry = MOTOR_MAP[idx];
         _mmNoteOn(entry);
 
-        // Resaltar fila en la tabla
-        _mmPanelSelectedIdx = idx;
-        document.querySelectorAll('#motorMapPanelTbody tr').forEach((tr, i) => {
-            tr.classList.toggle('mm-selected', i === idx);
-        });
+        // Resaltar la fila de la tabla y la tecla del piano dibujado
+        _mmSelectRow(idx, true);
+        _mmPressedNotes.set(k, mmSoundingNote(entry));
+        _renderMiniKeyboard();
 
     }, false);
 
@@ -903,6 +1248,7 @@ export function _mmListenForKey(i, cellEl) {
         if (!_mmActiveKeys.has(k)) return;
 
         _mmActiveKeys.delete(k);
+        if (_mmPressedNotes.delete(k)) _renderMiniKeyboard();
         if (!_mmKeyMap.has(k)) return;
         const idx   = _mmKeyMap.get(k);
         const entry = MOTOR_MAP[idx];
@@ -934,6 +1280,43 @@ export function _mmListenForKey(i, cellEl) {
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) _mmReleaseAllNotes();
     });
+
+    // ── Navegación de la tabla con el panel abierto ──
+    //   ↑/↓     = fila anterior/siguiente + golpe (mantenida: solo mueve)
+    //   Espacio = repetir golpe de la fila seleccionada
+    //   Escape  = parar el barrido
+    // En captura y con stopPropagation: con el panel abierto las flechas no
+    // deben mover la selección del grid ni hacer scroll de la página.
+    window.addEventListener('keydown', (e) => {
+        if (!state.motorEscalaPanelOpen || _mmListening) return;
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+        if (e.key === 'Escape' && _mmSweep) {
+            e.preventDefault(); e.stopPropagation();
+            mmSweepStop();
+            return;
+        }
+
+        const n = MOTOR_MAP.length;
+        if (!n) return;
+        const cur = _mmPanelSelectedIdx;
+        let idx;
+        if      (e.key === 'ArrowDown') idx = cur == null ? 0 : Math.min(n - 1, cur + 1);
+        else if (e.key === 'ArrowUp')   idx = cur == null ? 0 : Math.max(0, cur - 1);
+        else if (e.key === ' ')         idx = cur == null ? 0 : cur;
+        else return;
+
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) {
+            // Tecla mantenida: no ametrallar el solenoide
+            if (e.key !== ' ') _mmSelectRow(idx, true);
+            return;
+        }
+        _mmHitEntry(idx, true);
+    }, true);
 })();
 
 // Construir el mapa inicial al cargar

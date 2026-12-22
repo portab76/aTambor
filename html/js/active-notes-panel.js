@@ -5,7 +5,7 @@
 // ============================================================
 
 import { state } from './state.js';
-import { motorForNote, MOTOR_MAP, _mmOctaveColor, _mmSaveToStorage, _mmMidVel, _renderMotorMapRows, _renderMotorMapPanelRows } from './motor-map.js';
+import { motorForNote, MOTOR_MAP, _mmOctaveColor, _mmSaveToStorage, mmTestHit, _renderMotorMapRows, _renderMotorMapPanelRows } from './motor-map.js';
 import { sendCommand } from './ws-connector.js';
 import { drawNoteLabels } from './piano-roll.js';
 
@@ -77,13 +77,13 @@ function _anpRender(filterMode = 'all') {
         top: 100px;
         right: 20px;
         width: 380px;
-        background: #1e1e32;
-        border: 1px solid #5a5aaa;
+        background: var(--c-panel);
+        border: 1px solid var(--c-border3);
         border-radius: 8px;
         box-shadow: 0 8px 32px #00000088;
         z-index: 9998;
         font-family: 'Segoe UI', sans-serif;
-        color: #ddd;
+        color: var(--c-text2);
         user-select: none;
     `;
 
@@ -93,9 +93,9 @@ function _anpRender(filterMode = 'all') {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: #2a2a48;
+        background: var(--c-control);
         padding: 10px 14px;
-        border-bottom: 1px solid #3a3a5a;
+        border-bottom: 1px solid var(--c-border);
         border-radius: 8px 8px 0 0;
     `;
 
@@ -103,7 +103,7 @@ function _anpRender(filterMode = 'all') {
     title.style.cssText = `
         font-size: 13px;
         font-weight: bold;
-        color: #aaa;
+        color: var(--c-text3);
     `;
     const totalNotes = Object.keys(noteCountMap).length;
     title.textContent = `🎵 Notas activas — ${totalNotes}`;
@@ -117,9 +117,9 @@ function _anpRender(filterMode = 'all') {
     const btnAll = document.createElement('button');
     btnAll.textContent = 'Todas';
     btnAll.style.cssText = `
-        background: ${filterMode === 'all' ? '#2a4a7a' : '#1a1a30'};
-        border: 1px solid ${filterMode === 'all' ? '#5a7aaa' : '#3a3a5a'};
-        color: ${filterMode === 'all' ? '#aaccff' : '#888'};
+        background: ${filterMode === 'all' ? 'var(--c-accent-bg)' : 'var(--c-tab)'};
+        border: 1px solid ${filterMode === 'all' ? 'var(--c-accent)' : 'var(--c-border)'};
+        color: ${filterMode === 'all' ? 'var(--c-accent)' : 'var(--c-tab-text)'};
         padding: 3px 8px;
         border-radius: 3px;
         font-size: 11px;
@@ -134,9 +134,9 @@ function _anpRender(filterMode = 'all') {
     const btnMotor = document.createElement('button');
     btnMotor.textContent = 'Con motor';
     btnMotor.style.cssText = `
-        background: ${filterMode === 'motor' ? '#2a4a7a' : '#1a1a30'};
-        border: 1px solid ${filterMode === 'motor' ? '#5a7aaa' : '#3a3a5a'};
-        color: ${filterMode === 'motor' ? '#aaccff' : '#888'};
+        background: ${filterMode === 'motor' ? 'var(--c-accent-bg)' : 'var(--c-tab)'};
+        border: 1px solid ${filterMode === 'motor' ? 'var(--c-accent)' : 'var(--c-border)'};
+        color: ${filterMode === 'motor' ? 'var(--c-accent)' : 'var(--c-tab-text)'};
         padding: 3px 8px;
         border-radius: 3px;
         font-size: 11px;
@@ -156,7 +156,7 @@ function _anpRender(filterMode = 'all') {
     closeBtn.style.cssText = `
         background: none;
         border: none;
-        color: #888;
+        color: var(--c-tab-text);
         font-size: 16px;
         cursor: pointer;
         padding: 2px 6px;
@@ -198,7 +198,7 @@ function _anpRender(filterMode = 'all') {
         octaveLabel.textContent = `C${octave}–B${octave}`;
         octaveLabel.style.cssText = `
             font-size: 10px;
-            color: #7777aa;
+            color: var(--c-label);
             text-transform: uppercase;
             letter-spacing: 0.5px;
             margin-bottom: 2px;
@@ -221,7 +221,7 @@ function _anpRender(filterMode = 'all') {
             // Si filterMode=motor y no tiene motor → skip
             if (filterMode === 'motor' && !hasMotor) continue;
 
-            const chipBg     = hasMotor ? col.bg.replace('05','18').replace('0a','22') : col.bg;
+            const chipBg     = hasMotor ? col.key : col.bg;
             const chipBorder = hasMotor ? col.border : col.stripe;
 
             const chip = document.createElement('div');
@@ -262,9 +262,9 @@ function _anpRender(filterMode = 'all') {
             motorInput.placeholder = '—';
             motorInput.style.cssText = `
                 width: 38px;
-                background: #0e0e1e;
-                color: #ffcc44;
-                border: 1px solid #3a3a5a;
+                background: var(--c-input);
+                color: var(--c-motor-num);
+                border: 1px solid var(--c-border);
                 border-radius: 3px;
                 padding: 1px 3px;
                 font-size: 11px;
@@ -292,7 +292,7 @@ function _anpRender(filterMode = 'all') {
                 _mmSaveToStorage();
 
                 // Actualizar apariencia del chip al estado "con motor"
-                chip.style.background  = col.bg.replace('05','18').replace('0a','22');
+                chip.style.background  = col.key;
                 chip.style.borderColor = col.border;
                 chip.style.color       = col.text;
 
@@ -353,21 +353,15 @@ function _anpPlayNote(midi, chipElement) {
 
     // ── Motores ESP32 ──────────────────────────────────────────
     if (state.wsConnected) {
-        const cfg = motorForNote(midi);
-        if (cfg && !cfg.muted) {
-            const hitMs     = 80;
-            const retractMs = 150;
-            const vel       = _mmMidVel(cfg);   // fuerza media del rango del motor
-            const cmd = `e; m ${cfg.motor}; o ${cfg.homePwm}; t ${hitMs}; v ${vel}; t ${retractMs}; v 0; p;`;
-            sendCommand(cmd);
-        }
+        mmTestHit(motorForNote(midi));   // respeta Mute y Vmín/Vmáx del motor
     }
 
     // ── Animar chip ───────────────────────────────────────────
+    const prevBg = chipElement.style.background;   // color de octava, restaurar al terminar
     chipElement.style.background = '#2a7aaa';
     chipElement.style.transform = 'scale(1.1)';
     setTimeout(() => {
-        chipElement.style.background = '';
+        chipElement.style.background = prevBg;
         chipElement.style.transform = '';
     }, DURATION_S * 1000);
 }
@@ -384,3 +378,6 @@ export function activeNotesPanelRefresh() {
     panel.remove();
     _anpRender(_anpCurrentFilter);
 }
+
+// Los chips usan la paleta de octava del tema activo → recrear al cambiar de tema
+document.addEventListener('themechange', activeNotesPanelRefresh);

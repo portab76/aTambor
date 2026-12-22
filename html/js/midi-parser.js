@@ -5,7 +5,6 @@
 // ============================================================
 
 import { state } from './state.js';
-import { instrumentSelect, loadInstrumentBtn } from './dom-refs.js';
 
 const GM_INSTRUMENTS = [
     "Acoustic Grand Piano","Bright Acoustic Piano","Electric Grand Piano","Honky-tonk Piano",
@@ -36,18 +35,13 @@ const GM_INSTRUMENTS = [
 
 /**
  * Parsea un archivo MIDI desde su representación binaria (string de bytes).
- * Actualiza el estado (ppqn, rawEvents, tempoMap, totalTicks, instrumentNames,
- * midiData, currentTimeSig) pero NO toca el DOM ni habilita la UI.
- *
- * Devuelve un objeto resultado para que el orquestador (midiGrid.js) gestione
- * la interfaz:
- *   { ppqn, rawEvents, tempoMap, totalTicks, instrumentNames, timeSig,
- *     trackCount, channelsWithNotes, bpm, error? }
+ * FUNCIÓN PURA: no toca el estado ni el DOM (la usa la biblioteca MIDI).
  *
  * @param {string} binaryString - Resultado de FileReader.readAsArrayBuffer convertido a string
- * @returns {Object} resultado del parseo (con `error` si el archivo es inválido)
+ * @returns {Object} { ppqn, rawEvents, tempoMap, totalTicks, instrumentNames, timeSig,
+ *                     trackCount, channelsWithNotes, bpm }  ó  { error }
  */
-export function loadMIDIFile(binaryString) {
+export function parseMIDI(binaryString) {
     let parsed;
     try {
         parsed = MidiFile(binaryString);  // jasmid
@@ -56,11 +50,11 @@ export function loadMIDIFile(binaryString) {
     }
 
     // ticksPerBeat = PPQN según la nomenclatura de jasmid
-    state.ppqn = parsed.header.ticksPerBeat || 96;
-    state.rawEvents = [];
-    state.tempoMap  = [{ tick: 0, bpm: 120 }];
-    // Resetear compás antes de parsear (el meta-evento lo sobreescribirá si existe)
-    state.currentTimeSig = { numerator: 4, denominator: 4, stepsPerMeasure: 16, stepsPerBeat: 4 };
+    const ppqn      = parsed.header.ticksPerBeat || 96;
+    const rawEvents = [];
+    const tempoMap  = [];   // setTempo del archivo; el 120 por defecto se añade al final si falta
+    // Compás por defecto (el meta-evento lo sobreescribirá si existe)
+    let timeSig = { numerator: 4, denominator: 4, stepsPerMeasure: 16, stepsPerBeat: 4 };
     const channelInstruments = {};
 
     // Cada pista usa deltaTime relativo → acumulamos ticks absolutos por pista
@@ -72,74 +66,73 @@ export function loadMIDIFile(binaryString) {
             if (ev.type === 'channel') {
                 const ch = ev.channel;
                 if (ev.subtype === 'noteOn' && ev.velocity > 0) {
-                    state.rawEvents.push({ tick: absoluteTick, type: 'noteOn',  channel: ch, note: ev.noteNumber, velocity: ev.velocity });
+                    rawEvents.push({ tick: absoluteTick, type: 'noteOn',  channel: ch, note: ev.noteNumber, velocity: ev.velocity });
                 } else if (ev.subtype === 'noteOff' || (ev.subtype === 'noteOn' && ev.velocity === 0)) {
-                    state.rawEvents.push({ tick: absoluteTick, type: 'noteOff', channel: ch, note: ev.noteNumber, velocity: 0 });
+                    rawEvents.push({ tick: absoluteTick, type: 'noteOff', channel: ch, note: ev.noteNumber, velocity: 0 });
                 } else if (ev.subtype === 'programChange') {
                     channelInstruments[ch] = ev.programNumber;
                 }
             } else if (ev.type === 'meta' && ev.subtype === 'setTempo') {
-                state.tempoMap.push({ tick: absoluteTick, bpm: 60000000 / ev.microsecondsPerBeat });
+                tempoMap.push({ tick: absoluteTick, bpm: 60000000 / ev.microsecondsPerBeat });
             } else if (ev.type === 'meta' && ev.subtype === 'timeSignature') {
                 // Guardamos el primer evento de compás encontrado
-                if (state.currentTimeSig.numerator === 4 && state.currentTimeSig.denominator === 4
-                    && absoluteTick === 0) {
+                if (timeSig.numerator === 4 && timeSig.denominator === 4 && absoluteTick === 0) {
                     // jasmid ya convierte el denominador a valor real (4, 8, 16…)
                     const num = ev.numerator;
                     const den = ev.denominator;
                     const spb = Math.round(16 / den);   // steps por tiempo
                     const spm = num * spb;               // steps por compás
-                    state.currentTimeSig = { numerator: num, denominator: den,
-                                             stepsPerMeasure: spm, stepsPerBeat: spb };
+                    timeSig = { numerator: num, denominator: den, stepsPerMeasure: spm, stepsPerBeat: spb };
                 }
             }
         }
     }
 
-    state.tempoMap.sort((a, b) => a.tick - b.tick);
-    state.totalTicks = state.rawEvents.length > 0 ? Math.max(...state.rawEvents.map(e => e.tick)) : 0;
+    // Orden temporal; a tick igual vale el último. Sin tempo en el tick 0 rige el
+    // 120 BPM por defecto del estándar MIDI hasta el primer setTempo.
+    tempoMap.sort((a, b) => a.tick - b.tick);
+    for (let i = tempoMap.length - 1; i > 0; i--) {
+        if (tempoMap[i - 1].tick === tempoMap[i].tick) tempoMap.splice(i - 1, 1);
+    }
+    const bpm = Math.round(tempoMap[0]?.bpm || 120);   // tempo inicial del archivo (lo que muestra la biblioteca)
+    if (!tempoMap.length || tempoMap[0].tick > 0) tempoMap.unshift({ tick: 0, bpm: 120 });
+    const totalTicks = rawEvents.length > 0 ? Math.max(...rawEvents.map(e => e.tick)) : 0;
 
-    state.instrumentNames = [];
+    const instrumentNames = [];
     for (let ch = 0; ch < 16; ch++) {
         const prog = channelInstruments[ch];
-        state.instrumentNames[ch] = (prog !== undefined) ? (GM_INSTRUMENTS[prog] || `Prog ${prog}`) : `Canal ${ch + 1}`;
+        instrumentNames[ch] = (prog !== undefined) ? (GM_INSTRUMENTS[prog] || `Prog ${prog}`) : `Canal ${ch + 1}`;
     }
 
     const channelsWithNotes = new Set();
-    state.rawEvents.forEach(e => { if (e.type === 'noteOn') channelsWithNotes.add(e.channel); });
+    rawEvents.forEach(e => { if (e.type === 'noteOn') channelsWithNotes.add(e.channel); });
 
-    const bpm0 = Math.round(state.tempoMap[state.tempoMap.length > 1 ? 1 : 0]?.bpm || 120);
-
-    state.midiData = { ppqn: state.ppqn, totalTicks: state.totalTicks, rawEvents: state.rawEvents, tempoMap: state.tempoMap };
-
-    // Resultado para que midiGrid.js gestione la UI (debug, status, bpm, ruler, select).
     return {
-        ppqn:              state.ppqn,
-        rawEvents:         state.rawEvents,
-        tempoMap:          state.tempoMap,
-        totalTicks:        state.totalTicks,
-        instrumentNames:   state.instrumentNames,
-        timeSig:           state.currentTimeSig,
+        ppqn, rawEvents, tempoMap, totalTicks, instrumentNames, timeSig,
         trackCount:        parsed.tracks.length,
         channelsWithNotes: Array.from(channelsWithNotes),
-        bpm:               bpm0,
+        bpm,
     };
 }
 
 /**
- * Rellena el <select> de canales/instrumentos con los canales que tienen notas.
+ * Parsea un archivo MIDI y vuelca el resultado en el estado global (ppqn,
+ * rawEvents, tempoMap, totalTicks, instrumentNames, midiData, currentTimeSig).
+ * NO toca el DOM. Se conserva por compatibilidad (tests); la app carga los MIDI
+ * a través de la biblioteca (midi-library.js → parseMIDI).
+ *
+ * @param {string} binaryString
+ * @returns {Object} el mismo resultado que parseMIDI (con `error` si es inválido)
  */
-export function enableInstrumentSelection() {
-    const channels = new Set();
-    state.rawEvents.forEach(e => { if (e.type === 'noteOn') channels.add(e.channel); });
-
-    instrumentSelect.innerHTML = '<option value="">-- Selecciona canal/instrumento --</option>';
-    for (const ch of channels) {
-        instrumentSelect.innerHTML += `<option value="${ch}">Canal ${ch + 1}: ${state.instrumentNames[ch]}</option>`;
-    }
-    instrumentSelect.disabled = false;
-    loadInstrumentBtn.disabled = false;
-
-    // Nota: el botón 🤖 Comprimir se habilita al construir un grid
-    // (_enableChannelButtons en midiGrid.js), no al cargar el MIDI.
+export function loadMIDIFile(binaryString) {
+    const r = parseMIDI(binaryString);
+    if (r.error) return r;
+    state.ppqn            = r.ppqn;
+    state.rawEvents       = r.rawEvents;
+    state.tempoMap        = r.tempoMap;
+    state.totalTicks      = r.totalTicks;
+    state.currentTimeSig  = r.timeSig;
+    state.instrumentNames = r.instrumentNames;
+    state.midiData = { ppqn: r.ppqn, totalTicks: r.totalTicks, rawEvents: r.rawEvents, tempoMap: r.tempoMap };
+    return r;
 }

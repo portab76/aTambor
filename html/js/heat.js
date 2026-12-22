@@ -15,7 +15,7 @@ const MAX_NOTES_HEAT = 10000;  // Máximo de notas para la matriz (>2000 usa mue
  * usando el algoritmo de atención: dot-product matrix + softmax + norma L2.
  *
  * @param {Object} cellsMap - gridData.cells: Map<"note,step" → {duration, velocity}>
- * @param {Array} noteRowsArray - Array de MIDI numbers [lowest...highest]
+ * @param {Array} noteRowsArray - Notas MIDI de las filas del grid (no depende del orden)
  * @returns {Map} "note,step" → heatScore [0,1] | null si cellsMap vacío
  */
 export function calcularHeatScores(cellsMap, noteRowsArray) {

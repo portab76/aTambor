@@ -9,11 +9,12 @@ import { drawVelocityLane } from './velocity-lane.js';
 import { drawMinimap } from './minimap.js';
 import { drawTimelineRuler } from './timeline-ruler.js';
 import { drawChordRow } from './chord-row.js';
-import { motorForNote, _mmVelRange, MOTOR_MAP } from './motor-map.js';
+import { motorForNote, _mmVelRange, MOTOR_MAP, mmTestHit } from './motor-map.js';
+import { PIANO_MIN_NOTE, PIANO_MAX_NOTE } from './transpose.js';
 import { sendCommand } from './ws-connector.js';
 import { historyClear } from './history.js';
 import { tabMarkFileLoaded } from './tabs.js';
-import { getSelCells, getSelDrag } from './editor.js';
+import { getSelCells, getSelDrag, getResizeInfo } from './editor.js';
 import { gridScroll } from './dom-refs.js';
 
 // ── Virtualización vertical ───────────────────────────────────
@@ -22,6 +23,20 @@ import { gridScroll } from './dom-refs.js';
 // recorrer las 88 notas en cada repintado. Las coordenadas Y siguen siendo
 // absolutas (rowIndex * rowHeight); virtualizar solo acota qué filas se pintan.
 const ROW_OVERSCAN = 2;   // filas extra arriba/abajo para evitar bordes vacíos al hacer scroll
+
+// ── Límite de anchura del canvas ──────────────────────────────
+// Los navegadores no dibujan un canvas más ancho de ~32.767 px (Firefox) o
+// 65.535 px (Chrome): lo que pase de ahí sale en blanco y la pista se "corta".
+// Toda la anchura del grid (piano roll, regla, carril de velocidades) es
+// totalSteps × stepWidth, así que en canciones largas se limita stepWidth.
+const MAX_CANVAS_W = 32000;
+
+/** Reduce state.stepWidth si el grid no cabe en MAX_CANVAS_W. */
+function _fitStepWidthToCanvas() {
+    if (state.totalSteps * state.stepWidth > MAX_CANVAS_W) {
+        state.stepWidth = Math.max(1, Math.floor(MAX_CANVAS_W / state.totalSteps));
+    }
+}
 
 /**
  * Cálculo PURO del rango de filas visibles [first, last] (inclusive, con
@@ -98,32 +113,33 @@ export function buildGridFromChannel(channel) {
     state.totalSteps   = Math.ceil(state.totalTicks / state.ticksPerStep);
 
     // Convertir tempoMap (ticks → pasos) en tempoPoints editables
+    // (varios cambios en el mismo paso → vale el último, como al reproducir el MIDI)
     state.tempoPoints = state.tempoMap
         .map(t => ({ step: Math.round(t.tick / state.ticksPerStep), bpm: Math.round(t.bpm) }))
-        .filter((t, i, arr) => i === 0 || t.step !== arr[i - 1].step);
+        .filter((t, i, arr) => i === arr.length - 1 || t.step !== arr[i + 1].step);
     if (!state.tempoPoints.length || state.tempoPoints[0].step !== 0)
         state.tempoPoints.unshift({ step: 0, bpm: state.tempoPoints[0]?.bpm || 120 });
     const _bpmEl = document.getElementById('bpmInput');
     if (_bpmEl) _bpmEl.value = Math.round(state.tempoPoints[0].bpm);
 
-    // Límite de seguridad del canvas (~32.767px max en la mayoría de navegadores).
-    // Si la canción es muy larga, reducimos stepWidth automáticamente.
-    const MAX_CANVAS_W = 16000; // margen conservador
-    if (state.totalSteps * state.stepWidth > MAX_CANVAS_W) {
-        state.stepWidth = Math.max(2, Math.floor(MAX_CANVAS_W / state.totalSteps));
+    // Si la canción es muy larga, reducir stepWidth para que el canvas quepa
+    const prevSW = state.stepWidth;
+    _fitStepWidthToCanvas();
+    if (state.stepWidth !== prevSW) {
         console.warn(`[piano-roll] Canvas demasiado ancho. stepWidth reducido a ${state.stepWidth}px (${state.totalSteps} pasos)`);
     }
 
-    // Rango de notas visible (con margen de una octava)
-    let minNote = 127, maxNote = 0;
+    // Rango de notas visible: siempre las 6 octavas del piano (C1–B6), igual
+    // que el panel Motor/Escala y el grid vacío. Solo se amplía si el canal
+    // tiene notas fuera de ese rango, para que ninguna quede oculta.
+    let minNote = PIANO_MIN_NOTE, maxNote = PIANO_MAX_NOTE;
     for (const n of notesList) {
         if (n.note < minNote) minNote = n.note;
         if (n.note > maxNote) maxNote = n.note;
     }
-    minNote  = Math.max(0,   minNote - 12);
-    maxNote  = Math.min(127, maxNote + 12);
+    // Filas de agudo a grave: agudos arriba, graves abajo (piano roll clásico)
     state.noteRows = [];
-    for (let n = minNote; n <= maxNote; n++) state.noteRows.push(n);
+    for (let n = maxNote; n >= minNote; n--) state.noteRows.push(n);
 
     // Convertir notas a celdas del grid.
     // La velocity de cada nota se comprime al rango [velMin, velMax] del MOTOR
@@ -179,19 +195,81 @@ export function buildGridFromChannel(channel) {
     drawNoteLabels();
 }
 
+// Opacidad del tinte de octava sobre las filas del grid: el mismo color que la
+// columna de notas, pero más suave para que las notas sigan destacando.
+const _ROW_TINT_ALPHA = 0.4;
+
+/**
+ * Fondo de las filas visibles: tinte suave del color de su octava (como la
+ * columna de notas) en las blancas; las negras, siempre del mismo color neutro.
+ */
+function _drawRowBackgrounds(firstRow, lastRow) {
+    const CT  = window.CANVAS_THEME || {};
+    const OCT = CT.octaveColors;
+    const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
+    for (let row = firstRow; row <= lastRow; row++) {
+        const note = state.noteRows[row];
+        const y    = row * state.rowHeight;
+        if (BLACK_KEYS.has(note % 12)) {
+            ctx.fillStyle = CT.rowAlt || '#1e1e28';
+            ctx.fillRect(0, y, canvas.width, state.rowHeight);
+            continue;
+        }
+        if (OCT) {
+            const col = OCT[Math.max(1, Math.min(6, Math.floor(note / 12) - 1))];
+            ctx.globalAlpha = _ROW_TINT_ALPHA;
+            ctx.fillStyle   = col.bg;
+            ctx.fillRect(0, y, canvas.width, state.rowHeight);
+            ctx.globalAlpha = 1;
+        }
+    }
+}
+
+/**
+ * Línea de separación entre octavas (entre el Do y el Si de la octava inferior),
+ * más oscura que la de las notas, como en la columna de notas. Con filas de
+ * agudo a grave el Si queda debajo del Do: la línea va en el borde inferior.
+ */
+function _drawOctaveLines(firstRow, lastRow) {
+    const CT = window.CANVAS_THEME || {};
+    ctx.strokeStyle = CT.gridBar || '#555555';
+    ctx.lineWidth   = 1;
+    for (let row = firstRow; row <= lastRow; row++) {
+        const note = state.noteRows[row];
+        if (note % 12 !== 0) continue;
+        // Debajo del Do (también en C1, la última fila); encima solo si las filas
+        // fueran de grave a agudo (el Si quedaría arriba)
+        const ascending = state.noteRows[row - 1] === note - 1;
+        const y = Math.min((ascending ? row : row + 1) * state.rowHeight, canvas.height) - 0.5;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
+}
+
 /**
  * Dibuja el fondo de cuadrícula y todas las notas del gridData actual.
  */
-export function drawPianoRoll() {
-    if (!ctx) return;
+/**
+ * Ajusta el tamaño del canvas al grid actual (pasos × ancho, filas × alto).
+ * Lo usan los dos caminos de dibujo: con y sin acorde resaltado. Si uno no lo
+ * hiciera, un zoom con acorde seleccionado dejaría el canvas con la altura
+ * anterior y las octavas graves fuera del scroll.
+ */
+function _sizeCanvas() {
+    // Cualquier camino (zoom, cambio de tab, añadir compases, estirar notas)
+    // pasa por aquí: garantizar que el canvas no supere el límite del navegador.
+    _fitStepWidthToCanvas();
     canvas.width  = state.totalSteps * state.stepWidth;
     canvas.height = state.noteRows.length * state.rowHeight;
     canvas.style.width  = `${canvas.width}px`;
     canvas.style.height = `${canvas.height}px`;
+}
+
+export function drawPianoRoll() {
+    if (!ctx) return;
+    _sizeCanvas();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const CT = window.CANVAS_THEME || {};
-    const rowAlt  = CT.rowAlt  || '#1e1e28';
     const grid    = CT.grid    || '#3a3a50';
     const gridBar = CT.gridBar || '#555555';
     const label   = CT.label   || '#666666';
@@ -199,14 +277,8 @@ export function drawPianoRoll() {
     // Virtualización: solo pintamos la banda de filas visible (+ overscan).
     const [firstRow, lastRow] = _visibleRowRange();
 
-    // Fondo: notas negras del teclado (sostenidos/bemoles) en gris más oscuro
-    const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
-    for (let row = firstRow; row <= lastRow; row++) {
-        if (BLACK_KEYS.has(state.noteRows[row] % 12)) {
-            ctx.fillStyle = rowAlt;
-            ctx.fillRect(0, row * state.rowHeight, canvas.width, state.rowHeight);
-        }
-    }
+    // Fondo: tinte por octava + teclas negras más oscuras
+    _drawRowBackgrounds(firstRow, lastRow);
 
     // Cuadrícula vertical (columnas: abarcan toda la altura del canvas)
     for (let step = 0; step <= state.totalSteps; step++) {
@@ -222,6 +294,7 @@ export function drawPianoRoll() {
         const y = row * state.rowHeight;
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
     }
+    _drawOctaveLines(firstRow, lastRow);
 
     // Notas
     _drawNotes(null);
@@ -253,7 +326,9 @@ export function drawPianoRollWithPlayhead(playheadStep) {
         ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
         ctx.restore();
     }
+    _drawLoopBounds();
     _drawSelectionOverlay();
+    _drawResizeBadge();
     drawVelocityLane();
     drawMinimap();
 }
@@ -273,7 +348,9 @@ export function drawPianoRollWithHighlightAndPlayhead(chordClasses, hlStartStep,
         ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
         ctx.restore();
     }
+    _drawLoopBounds();
     _drawSelectionOverlay();
+    _drawResizeBadge();
 }
 
 /**
@@ -282,17 +359,12 @@ export function drawPianoRollWithHighlightAndPlayhead(chordClasses, hlStartStep,
  */
 export function drawPianoRollWithHighlight(chordClasses, hlStartStep = null, hlEndStep = null) {
     if (!ctx) return;
+    _sizeCanvas();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     const CT2 = window.CANVAS_THEME || {};
     const [firstRow, lastRow] = _visibleRowRange();
-    const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
-    for (let row = firstRow; row <= lastRow; row++) {
-        if (BLACK_KEYS.has(state.noteRows[row] % 12)) {
-            ctx.fillStyle = CT2.rowAlt || '#1e1e28';
-            ctx.fillRect(0, row * state.rowHeight, canvas.width, state.rowHeight);
-        }
-    }
+    _drawRowBackgrounds(firstRow, lastRow);
     ctx.strokeStyle = CT2.grid || '#3a3a50'; ctx.lineWidth = 0.5;
     for (let step = 0; step <= state.totalSteps; step++) {
         const x = step * state.stepWidth;
@@ -302,6 +374,7 @@ export function drawPianoRollWithHighlight(chordClasses, hlStartStep = null, hlE
         const y = row * state.rowHeight;
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
     }
+    _drawOctaveLines(firstRow, lastRow);
 
     _drawNotes(chordClasses, hlStartStep, hlEndStep);
 }
@@ -320,11 +393,17 @@ export function drawNoteLabels() {
     const labelsCanvas = document.getElementById('noteLabelsCanvas');
     if (!labelsCanvas || state.noteRows.length === 0) return;
 
-    const h = state.noteRows.length * state.rowHeight;
-    labelsCanvas.height       = h;
+    // A la resolución real de la pantalla (móvil / HiDPI): sin esto el navegador
+    // estira el canvas y el texto sale borroso. Se dibuja en píxeles CSS.
+    const h   = state.noteRows.length * state.rowHeight;
+    const dpr = window.devicePixelRatio || 1;
+    labelsCanvas.width        = Math.round(_LABEL_W * dpr);
+    labelsCanvas.height       = Math.round(h * dpr);
+    labelsCanvas.style.width  = `${_LABEL_W}px`;
     labelsCanvas.style.height = `${h}px`;
 
     const lCtx = labelsCanvas.getContext('2d');
+    lCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     lCtx.clearRect(0, 0, _LABEL_W, h);
 
     // Color arcoíris por octava: Do1=rojo → Do6=violeta (según tema claro/oscuro activo)
@@ -357,41 +436,51 @@ export function drawNoteLabels() {
         lCtx.fillStyle = col.stripe;
         lCtx.fillRect(0, y + 1, 6, state.rowHeight - 1);
 
-        // Línea divisoria en cada Do (más visible)
+        // Línea divisoria en cada Do (más visible), entre el Do y el Si de la
+        // octava inferior. Con filas de agudo a grave el Si queda debajo del Do,
+        // así que la línea va en el borde inferior de la fila.
         if (isC) {
+            // Debajo del Do (también en C1, la última fila); encima solo si las
+            // filas fueran de grave a agudo
+            const ascending = state.noteRows[i - 1] === note - 1;
+            const lineY = Math.min(ascending ? y : y + state.rowHeight, h) - 0.5;
             lCtx.strokeStyle = col.text;
             lCtx.lineWidth = 1;
             lCtx.beginPath();
-            lCtx.moveTo(0, y); lCtx.lineTo(_LABEL_W, y);
+            lCtx.moveTo(0, lineY); lCtx.lineTo(_LABEL_W, lineY);
             lCtx.stroke();
         }
 
-        // Texto
-        const fontSize = Math.min(13, state.rowHeight - 2);
+        // Texto: una sola línea por fila — nombre grande centrado y, si la nota
+        // tiene servo, su número en pequeño a la derecha. El tamaño lo limita la
+        // altura de la fila (no se toca el grid).
+        const fontSize = Math.min(14, state.rowHeight - 2);
         if (fontSize < 5) continue;
 
         const showLabel = state.rowHeight >= 10 || isC;
         if (!showLabel) continue;
 
         const motorCfg = motorForNote(note);
+        const textCol  = col.labelText || col.text;   // más oscuro en tema claro
+        const midY     = y + state.rowHeight / 2;
+        const left     = 8;                            // tras la franja de color
+        let   right    = _LABEL_W - 2;
 
-        lCtx.textAlign    = "right";
-        lCtx.textBaseline = "middle";
+        lCtx.textBaseline = 'middle';
+        lCtx.fillStyle    = textCol;
 
-        if (motorCfg !== null && state.rowHeight >= 16) {
-            // Nota con motor: nombre arriba, número de motor abajo
-            const halfSize = Math.max(7, Math.floor(fontSize * 0.75));
-            lCtx.font      = isC ? `bold ${halfSize}px monospace` : `${halfSize}px monospace`;
-            lCtx.fillStyle = col.text;
-            lCtx.fillText(isC ? `C${octave}` : name, _LABEL_W - 4, y + state.rowHeight * 0.32);
-            lCtx.font      = `bold ${halfSize}px monospace`;
-            lCtx.fillStyle = col.text;
-            lCtx.fillText(`m:${motorCfg.motor}`, _LABEL_W - 4, y + state.rowHeight * 0.72);
-        } else {
-            lCtx.font      = isC ? `bold ${fontSize}px monospace` : `${fontSize}px monospace`;
-            lCtx.fillStyle = col.text;
-            lCtx.fillText(isC ? `C${octave}` : name, _LABEL_W - 4, y + state.rowHeight / 2);
+        if (motorCfg !== null && state.rowHeight >= 12) {
+            const small = Math.max(7, Math.round(fontSize * 0.7));
+            lCtx.font      = `${small}px monospace`;
+            lCtx.textAlign = 'right';
+            const mTxt = `m:${motorCfg.motor}`;
+            lCtx.fillText(mTxt, _LABEL_W - 3, midY);
+            right = _LABEL_W - 3 - lCtx.measureText(mTxt).width - 2;
         }
+
+        lCtx.font      = `bold ${fontSize}px system-ui, "Segoe UI", sans-serif`;
+        lCtx.textAlign = 'center';
+        lCtx.fillText(isC ? `C${octave}` : name, (left + right) / 2, midY);
     }
 }
 
@@ -410,7 +499,8 @@ export function initNoteLabelsEvents() {
 
     function _noteFromY(clientY) {
         const rect     = labelsCanvas.getBoundingClientRect();
-        const mouseY   = (clientY - rect.top) * (labelsCanvas.height / rect.height);
+        // En píxeles CSS (el canvas va a resolución de pantalla, su .height no sirve)
+        const mouseY   = (clientY - rect.top) * ((state.noteRows.length * state.rowHeight) / rect.height);
         const rowIndex = Math.floor(mouseY / state.rowHeight);
         if (rowIndex < 0 || rowIndex >= state.noteRows.length) return null;
         return { note: state.noteRows[rowIndex], rowIndex };
@@ -427,15 +517,12 @@ export function initNoteLabelsEvents() {
             MIDI.noteOn(0, transposedNote, 90, 0);
         }
 
-        // Disparar motor físico — motorForNote ya aplica transposeOffset internamente
+        // Disparar motor físico — motorForNote ya aplica transposeOffset internamente.
+        // mmTestHit aplica los límites de seguridad del panel Motor (Mute, Vmín/Vmáx).
         const entry = motorForNote(hit.note);
-        if (entry && typeof entry.motor === 'number') {
-            const vel = 80;  // velocidad fija para click manual
-            const cmd = `e; m ${entry.motor}; o ${entry.homePwm}; t 80; v ${vel}; t 150; v 0; p;`;
-            console.log(`[_startNote] Motor: ${entry.motor}, note: ${hit.note}, transposedNote: ${transposedNote}, cmd: ${cmd}`);
-            sendCommand(cmd);
-        } else {
-            console.warn(`[_startNote] No motor found for transposedNote: ${transposedNote}`);
+        if (!mmTestHit(entry)) {
+            console.warn(`[_startNote] Sin golpe para transposedNote ${transposedNote}: ` +
+                         (entry ? (entry.muted ? 'motor silenciado' : 'motor no asignado') : 'sin motor'));
         }
 
         _highlightLabelRow(hit.rowIndex, true);
@@ -517,12 +604,11 @@ export function _doLoadBlankGrid(measures) {
     const btn = document.getElementById('newGridBtn');
     if (btn) btn.classList.remove('btn-active');
 
-    // Extraer notas únicas del MOTOR_MAP ordenadas ascendente
-    const motorNotes = [...new Set(MOTOR_MAP.map(m => m.note))].sort((a, b) => a - b);
-    if (motorNotes.length === 0) {
-        alert('No hay notas definidas en el Motor Map.');
-        return;
-    }
+    // Las 6 octavas completas del piano (C1–B6), igual que el panel Motor/Escala,
+    // independientemente de qué notas tengan motor asignado.
+    // Filas de agudo a grave: agudos arriba, graves abajo (piano roll clásico).
+    const pianoNotes = [];
+    for (let n = PIANO_MAX_NOTE; n >= PIANO_MIN_NOTE; n--) pianoNotes.push(n);
 
     // Leer BPM del panel
     const bpmInput = document.getElementById('newGridBpm');
@@ -532,7 +618,7 @@ export function _doLoadBlankGrid(measures) {
 
     // Resetear estado
     state.gridData          = { cells: {} };
-    state.noteRows          = motorNotes;
+    state.noteRows          = pianoNotes;
     state.ppqn              = 96;
     state.ticksPerStep      = state.ppqn / 4;
     state.totalSteps        = measures * spm;
@@ -597,7 +683,10 @@ export function applyZoom(newStepWidth, newRowHeight) {
         ? (container.scrollLeft + container.clientWidth / 2) / state.stepWidth
         : 0;
 
-    state.stepWidth = Math.max(8,  Math.min(80, Math.round(newStepWidth)));
+    // Zoom 8–80 px/paso, pero nunca más ancho de lo que cabe en el canvas
+    // (en canciones muy largas el máximo puede quedar por debajo de 8).
+    const maxSW = Math.max(1, Math.floor(MAX_CANVAS_W / state.totalSteps));
+    state.stepWidth = Math.min(maxSW, Math.max(8, Math.min(80, Math.round(newStepWidth))));
     state.rowHeight = Math.max(10, Math.min(50, Math.round(newRowHeight)));
 
     // Redibujar todos los layers (drawPianoRoll ya redimensiona el canvas)
@@ -834,6 +923,78 @@ function _drawSelectionOverlay() {
                    (s2 - s1 + 1) * state.stepWidth, (r2 - r1 + 1) * state.rowHeight);
     ctx.strokeRect(s1 * state.stepWidth,   r1 * state.rowHeight,
                    (s2 - s1 + 1) * state.stepWidth, (r2 - r1 + 1) * state.rowHeight);
+    ctx.restore();
+}
+
+/**
+ * Líneas discontinuas de inicio y fin de la región del bucle sobre el grid
+ * (verdes con el bucle activo, grises si está apagado).
+ */
+function _drawLoopBounds() {
+    if (!(state.loopA >= 0 && state.loopB > state.loopA)) return;
+    ctx.save();
+    ctx.strokeStyle = state.loopAB ? 'rgba(63,191,127,0.85)' : 'rgba(130,130,150,0.5)';
+    ctx.lineWidth   = 1.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    for (const s of [state.loopA, state.loopB]) {
+        const x = s * state.stepWidth + 0.5;
+        ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height);
+    }
+    ctx.stroke();
+    ctx.restore();
+}
+
+/**
+ * Mientras se arrastra el borde de una nota, pinta una etiqueta con el nº de
+ * cuadrados (pasos) que ocupa, encima de la nota y junto al borde que se mueve.
+ * Si la nota está en la fila superior, la etiqueta va dentro de la nota.
+ */
+function _drawResizeBadge() {
+    const r = getResizeInfo();
+    if (!r) return;
+    const row = state.noteRows.indexOf(r.note);
+    if (row < 0) return;
+
+    const sw = state.stepWidth, rh = state.rowHeight;
+    // Una nota: duración en cuadros · grupo: cambio relativo (+2, −1…) para todas
+    const label = r.label ?? String(r.end - r.start);
+    const edgeX = (r.edge === 'end' ? r.end : r.start) * sw;
+
+    ctx.save();
+    // Modo dibujo: previsualización de la nota que se está creando
+    if (r.preview) {
+        const [or, og, ob] = _OCT_RGB[Math.max(1, Math.min(6, Math.floor(r.note / 12) - 1))];
+        ctx.fillStyle   = `rgba(${or},${og},${ob},0.45)`;
+        ctx.strokeStyle = '#ffdd44';
+        ctx.lineWidth   = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(r.start * sw, row * rh, (r.end - r.start) * sw, rh);
+        ctx.strokeRect(r.start * sw + 0.75, row * rh + 0.75, (r.end - r.start) * sw - 1.5, rh - 1.5);
+        ctx.setLineDash([]);
+    }
+    ctx.font = 'bold 12px "Segoe UI", sans-serif';
+    const w = Math.max(22, ctx.measureText(label).width + 12);
+    const h = 18;
+    // Centrada en el borde que se mueve, sin salirse del canvas
+    const x = Math.max(1, Math.min(canvas.width - w - 1, edgeX - w / 2));
+    // Encima de la nota; si ahí queda fuera de la vista (fila superior visible), debajo
+    let y = row * rh - h - 3;
+    const viewTop = (gridScroll && gridScroll.scrollTop) || 0;
+    if (y < viewTop) y = (row + 1) * rh + 3;
+
+    ctx.fillStyle   = 'rgba(20,20,40,0.92)';
+    ctx.strokeStyle = '#ffdd44';
+    ctx.lineWidth   = 1.5;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, 4); else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle    = '#ffffff';
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
     ctx.restore();
 }
 

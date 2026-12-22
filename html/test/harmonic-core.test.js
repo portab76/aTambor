@@ -93,5 +93,81 @@ export function runTests() {
         assertEqual(C().findChord([0, 4, 7, 11]).quality, 'major7', 'séptima mayor');
     });
 
+    const C_MAJOR = { tonic: 'C', mode: 'major', rootClass: 0 };
+
+    test('romanDegree: por semitonos, con alteración fuera de la escala', () => {
+        const degree = (root, key = C_MAJOR) => C().romanDegree({ root, quality: 'major' }, key);
+        assertEqual(degree(6), '#IV', 'Fa# en Do no es V');
+        assertEqual(degree(3), 'bIII', 'Mib en Do');
+        assertEqual(C().romanDegree({ root: 9, quality: 'minor' }, C_MAJOR), 'vi', 'menor en minúscula');
+        assertEqual(degree(0, { tonic: 'A', mode: 'minor', rootClass: 9 }), 'III', 'Do en La menor');
+        assertEqual(C().romanDegree({ root: null }, C_MAJOR), '?', 'sin fundamental');
+    });
+
+    /** Un arpegio por compás de 16 pasos (ppqn 96): cada acorde, nota a nota. */
+    function arpeggios(chords) {
+        const events = [];
+        chords.forEach((notes, bar) => {
+            for (let i = 0; i < 4; i++) {
+                const tick = bar * 384 + i * 96;
+                const note = notes[i % notes.length];
+                events.push({ tick,            type: 'noteOn',  channel: 0, note, velocity: 90 });
+                events.push({ tick: tick + 96, type: 'noteOff', channel: 0, note, velocity: 0 });
+            }
+        });
+        return events;
+    }
+
+    test('analyzeChannelEvents: reconoce un acorde tocado en arpegio', () => {
+        const G7 = [55, 59, 62, 65], Cmaj = [60, 64, 67, 72];
+        const list = [Cmaj, Cmaj, Cmaj, G7, Cmaj, Cmaj, G7, Cmaj];
+        const r = C().analyzeChannelEvents(arpeggios(list), 96, list.length * 384, 16);
+        const types = r.phraseSegments.map(p => p.cadenceType);
+        assert(types.includes('auténtica'), `sin auténtica: ${types.join(', ')}`);
+        assert(r.phraseSegments.every(p => !p.chords.includes('?')), 'acordes sin reconocer');
+    });
+
+    test('analyzeChannelEvents: usa los pasos por compás de la pieza', () => {
+        const list = new Array(8).fill([60, 64, 67, 72]);
+        const r = C().analyzeChannelEvents(arpeggios(list), 96, list.length * 384, 4, 8);
+        const measures = r.phraseSegments.reduce((n, p) => n + p.chords.length, 0);
+        assertEqual(measures, 16, 'dos compases de 2/4 por cada uno de 4/4');
+    });
+
+    test('analyzeChannelEvents: corta donde vuelve un bloque repetido', () => {
+        // AAAA BBBB AAAA, sin cadencias: A = C-E-G-C, B = E-G#-B y notas de otra zona
+        const A = [60, 64, 67, 72], B = [61, 66, 70, 73];
+        const list = [A, A, A, A, A, A, A, A, B, B, B, B, B, B, B, B, A, A, A, A, A, A, A, A];
+        const r = C().analyzeChannelEvents(arpeggios(list), 96, list.length * 384, 16);
+        const cuts = r.phraseSegments.map(p => p.endStep / 16);
+        assert(cuts.includes(8) && cuts.includes(16), `cortes: ${cuts.join(', ')}`);
+    });
+
+    test('analyzeChannelEvents: una nota sostenida más allá de la última que empieza', () => {
+        const events = [...arpeggios([[60, 64, 67, 72], [60, 64, 67, 72]]),
+            { tick: 0,    type: 'noteOn',  channel: 0, note: 48, velocity: 90 },
+            { tick: 1536, type: 'noteOff', channel: 0, note: 48, velocity: 0 }];
+        events.sort((a, b) => a.tick - b.tick);
+        const r = C().analyzeChannelEvents(events, 96, 1536, 16);
+        assert(r.phraseSegments.length > 0, 'sin frases');
+    });
+
+    test('analyzeChannelEvents: una frase sin cierre lleva cadencia vacía', () => {
+        const A = [60, 64, 67, 72], B = [61, 66, 70, 73];
+        const list = [A, A, A, A, A, A, A, A, B, B, B, B, B, B, B, B];
+        const r = C().analyzeChannelEvents(arpeggios(list), 96, list.length * 384, 16);
+        assertEqual(r.phraseSegments[0].cadenceType, '', 'primera frase');
+        assertEqual(r.phraseSegments[r.phraseSegments.length - 1].cadenceType, 'final', 'última frase');
+    });
+
+    test('analyzeChannelEvents: un cambio de tonalidad largo cambia los grados', () => {
+        const Cmaj = [60, 64, 67, 72], F = [53, 57, 60, 65], G = [55, 59, 62, 67], D = [50, 54, 57, 62], A = [57, 61, 64, 69];
+        const inC = new Array(6).fill([Cmaj, F, G, Cmaj]).flat();
+        const inD = new Array(6).fill([D, G, A, D]).flat();
+        const r = C().analyzeChannelEvents(arpeggios([...inC, ...inD]), 96, 48 * 384, 16);
+        const keys = new Set(r.phraseSegments.map(p => `${p.key.tonic} ${p.key.mode}`));
+        assert(keys.size >= 2, `una sola tonalidad: ${[...keys].join(', ')}`);
+    });
+
     return results;
 }

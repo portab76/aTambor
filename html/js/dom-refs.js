@@ -7,8 +7,6 @@
 // ============================================================
 
 export const fileInput         = document.getElementById('midiFileInput');
-export const instrumentSelect  = document.getElementById('instrumentSelect');
-export const loadInstrumentBtn = document.getElementById('loadInstrumentBtn');
 export const debugDiv          = document.getElementById('debugInfo');
 export const playBtn           = document.getElementById('playBtn');
 export const stopBtn           = document.getElementById('stopBtn');

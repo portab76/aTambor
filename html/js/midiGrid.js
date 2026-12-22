@@ -11,8 +11,17 @@
 import { state } from './state.js';
 
 // ── Módulos de datos / análisis ──────────────────────────────
-import { loadMIDIFile, enableInstrumentSelection } from './midi-parser.js';
+import { loadMIDIFile } from './midi-parser.js';
 import { loadMMLText, openMMLImportModal, closeMMLImportModal, mmlCallbacks } from './mml-parser.js';
+
+// ── Biblioteca MIDI (archivos cargados + panel lateral) ──────
+import { libraryInit, libraryGet, libraryBuildTab } from './midi-library.js';
+import { initAudioUnlock } from './audio-unlock.js';
+import {
+    initLibraryPanel, toggleLibraryPanel, libraryPanelAddFiles, libraryPanelAddMML,
+    libraryPanelCallbacks, libraryPanelRefresh, libraryPanelNotice, libraryPreviewStop,
+    libraryPanelLoadDefaults,
+} from './library-panel.js';
 import {
     performHarmonicAnalysis, performHarmonicAnalysisFromGrid, performHarmonicAnalysisAsync,
     getHarmonicSegments, detectKey, findChord, analyzeChordsOnSegments,
@@ -32,7 +41,7 @@ import {
 // ── Regla de compases ────────────────────────────────────────
 import {
     drawTimelineRuler, toggleTempoEditMode, initRulerSeek,
-    toggleLoopAB, updateRulerPlayhead, _updateAbBtn,
+    toggleLoopAB, updateRulerPlayhead, _updateAbBtn, setLoopRegion, clearLoopRegion,
 } from './timeline-ruler.js';
 
 // ── Minimap, velocidades, calor ──────────────────────────────
@@ -52,21 +61,21 @@ import {
     drawChordRow, toggleChordPanel, onChordBlockClick, _selectChordAtStep,
     _updateChordPanelFromPlayback, _activeSegments, _playSegmentLoop,
     _startNextBatch, _toggleAutoAdvance, _cpanelPlayLoop, _cpanelPrevChord,
-    _cpanelNextChord, BATCH_SIZE,
+    _cpanelNextChord, BATCH_SIZE, initChordPanelRepeat,
 } from './chord-row.js';
 
 // ── Notas activas ────────────────────────────────────────────
 import { activeNotesPanelToggle, activeNotesPanelRefresh } from './active-notes-panel.js';
 
 // ── Reproducción ─────────────────────────────────────────────
-import { play, pause, stop, seekToStep, MS_PER_STEP, _bpmAtStep, refreshPlaybackTempo, playbackCallbacks } from './playback.js';
+import { play, pause, stop, togglePlay, seekToStep, MS_PER_STEP, _bpmAtStep, refreshPlaybackTempo, playbackCallbacks } from './playback.js';
 
 // ── Historial / edición ──────────────────────────────────────
 import { historyPush, historyUndo, historyRedo, historyClear } from './history.js';
 import {
     initCanvasEvents, copyFragment, pasteFragment, moveSelection,
     deleteFragment, selectionDelete, selectionCopy, selectionClear,
-    _updateFragmentButtons, getSelectionState, scheduleHarmonicAnalysis,
+    _updateFragmentButtons, getSelectionState, scheduleHarmonicAnalysis, toggleDrawMode,
 } from './editor.js';
 
 // ── Persistencia / recientes ─────────────────────────────────
@@ -78,8 +87,7 @@ import {
 // ── Tabs ─────────────────────────────────────────────────────
 import {
     tabSwitch, tabNew, tabNewWithDialog, tabClose, tabMarkFileLoaded, tabMarkDirty,
-    tabSaveCurrent, tabRender, tabPushPreloaded, tabNextIndex, tabUpdateActive,
-    mergeFromLeftTab, hasTabToLeft,
+    tabPushPreloaded, tabIndexBySource,
 } from './tabs.js';
 
 // ── Tema ─────────────────────────────────────────────────────
@@ -94,7 +102,7 @@ import { toggleMotorEscalaPanel } from './motor-escala-panel.js';
 
 // ── Referencias DOM compartidas ──────────────────────────────
 import {
-    fileInput, instrumentSelect, loadInstrumentBtn, debugDiv,
+    fileInput, debugDiv,
     playBtn, stopBtn, canvas, ctx, gridScroll, notesPanelScroll,
 } from './dom-refs.js';
 
@@ -111,7 +119,7 @@ import { comprimirAMotores } from './octave-compressor.js';
 import {
     MOTOR_MAP, motorForNote, motorMapUI, motorMapExport, motorMapImport,
     toggleMotorMapPanel, NUM_LEDS, ledForNote, _mmReleaseAllNotes,
-    _mmPanelTest, _renderMotorMapPanelRows, _renderMotorMapRows, _mmListenForKey, _mmEdit,
+    _renderMotorMapPanelRows, _renderMotorMapRows, _mmListenForKey, _mmEdit,
 } from './motor-map.js';
 
 // ============================================================
@@ -149,22 +157,31 @@ gridScroll.addEventListener('scroll', () => {
     }
 });
 
-// ---- Carga de archivo MIDI ----
+// …y al revés: rueda, teclado o dedo sobre la columna de notas mueven el grid
+// (que redibuja y vuelve a alinear la columna). Si ya coinciden no hace nada,
+// así los dos scrolls no se reenvían el movimiento en bucle.
+notesPanelScroll.addEventListener('scroll', () => {
+    if (Math.abs(notesPanelScroll.scrollTop - gridScroll.scrollTop) < 1) return;
+    gridScroll.scrollTop = notesPanelScroll.scrollTop;
+});
+
+// La barra de scroll horizontal del grid le quita altura visible: la columna de
+// notas lleva abajo un relleno igual para que ambas lleguen al mismo final.
+function _syncNotesPanelPadding() {
+    const cs  = getComputedStyle(gridScroll);
+    const bar = gridScroll.offsetHeight - gridScroll.clientHeight
+              - parseFloat(cs.borderTopWidth) - parseFloat(cs.borderBottomWidth);
+    notesPanelScroll.style.paddingBottom = `${Math.max(0, bar)}px`;
+}
+new ResizeObserver(_syncNotesPanelPadding).observe(gridScroll);
+new ResizeObserver(_syncNotesPanelPadding).observe(canvas);   // la barra aparece/desaparece con el ancho
+_syncNotesPanelPadding();
+
+// ---- Carga de archivos MIDI → biblioteca ----
+// Abrir un MIDI lo añade a la biblioteca (panel lateral); no abre ningún canal.
 fileInput.addEventListener('change', (event) => {
-    const file = event.target.files[0];
-    if (!file) return;
-    state.currentMidiFileName = file.name;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-        // Convertir ArrayBuffer → binary string que espera jasmid Stream()
-        const bytes = new Uint8Array(e.target.result);
-        let binaryString = '';
-        for (let i = 0; i < bytes.length; i++) {
-            binaryString += String.fromCharCode(bytes[i]);
-        }
-        _applyMidiLoadResult(loadMIDIFile(binaryString));
-    };
-    reader.readAsArrayBuffer(file);
+    libraryPanelAddFiles(event.target.files);
+    event.target.value = '';   // permitir volver a elegir el mismo archivo
 });
 
 // ---- Drag & drop de archivos MIDI ----
@@ -191,72 +208,9 @@ document.body.addEventListener('drop', (e) => {
     _dragEnterCount = 0;
     document.getElementById('dropOverlay').style.display = 'none';
 
-    const file = Array.from(e.dataTransfer.files).find(f => f.name.toLowerCase().endsWith('.mid'));
-    if (!file) return;
-
-    // Abrir en nueva tab si la actual ya tiene contenido
-    const hasContent = Object.keys(state.gridData.cells).length > 0 || state.rawEvents.length > 0;
-    if (hasContent) tabNew();
-
-    // Mismo flujo que fileInput change
-    state.currentMidiFileName = file.name;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        const bytes = new Uint8Array(ev.target.result);
-        let binaryString = '';
-        for (let i = 0; i < bytes.length; i++) binaryString += String.fromCharCode(bytes[i]);
-        const result = _applyMidiLoadResult(loadMIDIFile(binaryString));
-        if (!result || result.error) return;
-
-        // Auto-seleccionar el primer canal con notas y construir el grid directamente
-        const firstOpt = instrumentSelect.querySelector('option[value]:not([value=""])');
-        if (firstOpt) {
-            instrumentSelect.value = firstOpt.value;
-            instrumentSelect.dispatchEvent(new Event('change'));
-            loadInstrumentBtn.click();
-        }
-    };
-    reader.readAsArrayBuffer(file);
-});
-
-// ---- Gestión de UI tras parsear un MIDI (resultado de loadMIDIFile) ----
-// loadMIDIFile solo puebla el estado y devuelve datos; aquí actualizamos el DOM.
-function _applyMidiLoadResult(result) {
-    if (!result || result.error) {
-        debugDiv.innerHTML = `<strong>Error al parsear MIDI:</strong> ${result?.error ?? 'desconocido'}`;
-        return result;
-    }
-
-    const ts = result.timeSig;
-
-    // BPM input
-    const bpmInput = document.getElementById('bpmInput');
-    if (bpmInput) bpmInput.value = result.bpm;
-
-    // Panel de debug
-    debugDiv.innerHTML =
-        `<strong>MIDI parseado</strong><br>` +
-        (state.currentMidiFileName ? `<span style="color:#aaccff;word-break:break-all;">📄 ${state.currentMidiFileName}</span><br>` : '') +
-        `PPQN=${result.ppqn} | BPM: ${result.bpm} | Compás: ${ts.numerator}/${ts.denominator} ` +
-        `(${ts.stepsPerMeasure} pasos/compás) | ` +
-        `Duración: ${result.totalTicks} ticks | Pistas: ${result.trackCount}<br>` +
-        `Canales con notas: ${result.channelsWithNotes.map(c => c + 1).join(', ')}<br>` +
-        `Eventos totales: ${result.rawEvents.length}`;
-
-    // Etiqueta del ruler
-    const rulerLabel = document.getElementById('rulerTimeSigLabel');
-    if (rulerLabel) rulerLabel.textContent = `${ts.numerator} / ${ts.denominator}`;
-
-    // Rellenar el selector de canales y habilitar transporte
-    enableInstrumentSelection();
-    return result;
-}
-
-// ---- Selección de canal/instrumento ----
-instrumentSelect.addEventListener('change', (e) => {
-    const val = e.target.value;
-    state.selectedChannel      = val === "" ? null : parseInt(val);
-    loadInstrumentBtn.disabled = (state.selectedChannel === null);
+    // Los .mid soltados van a la biblioteca (el panel se despliega solo)
+    const files = Array.from(e.dataTransfer.files).filter(f => /\.midi?$/i.test(f.name));
+    if (files.length) libraryPanelAddFiles(files);
 });
 
 // ---- Captura del estado MIDI actual (para clonar en tabs nuevos) ----
@@ -278,7 +232,6 @@ function _enableChannelButtons() {
     playBtn.disabled = false;
     const exportBtn = document.getElementById('exportMidiMenuBtn');
     if (exportBtn) exportBtn.disabled = false;
-    loadInstrumentBtn.disabled = false;
     document.getElementById('activeNotesBtn').disabled = false;
     _enableMeasureButtons();
     const abBtn = document.getElementById('abLoopBtn');
@@ -317,7 +270,7 @@ function _showChordRowLoading() {
     const chordRow = document.getElementById('chordRowContainer');
     if (chordRow) {
         chordRow.innerHTML =
-            '<div style="padding:8px 12px;color:#8888aa;font-size:12px;font-style:italic;">' +
+            '<div style="padding:8px 12px;color:var(--c-text3);font-size:12px;font-style:italic;">' +
             '⏳ Analizando armonía…</div>';
     }
 }
@@ -352,7 +305,7 @@ function _buildChannelGrid(ch, { async = true, keepHeatPre = false } = {}) {
     };
 
     if (!async) {
-        // Ruta síncrona (p.ej. openAllInstruments: muchos tabs en bucle).
+        // Ruta síncrona (análisis en el hilo principal, sin worker).
         return Promise.resolve(finish(performHarmonicAnalysis(ch)));
     }
 
@@ -367,27 +320,112 @@ function _buildChannelGrid(ch, { async = true, keepHeatPre = false } = {}) {
 }
 
 /**
- * Crea un tab nuevo para el canal `ch` (pre-cargado con el snapshot MIDI) y
- * construye su grid completo. Lógica compartida por openAllInstruments() y el
- * handler de loadInstrumentBtn.
- * @returns {Object|null} el análisis armónico (o null si el canal no tiene notas)
+ * Abre en una PESTAÑA NUEVA uno o varios canales de la biblioteca y construye
+ * su grid. La pestaña recibe solo los eventos de esos canales (no el archivo
+ * entero). Varios canales = combinación (incluso de archivos distintos).
+ * @param {Array<{fileId, channel}>} sources
+ * @param {string} name  nombre de la pestaña
+ * @param {Object} [opts]
+ * @param {boolean} [opts.compact=false] sin silencios, como suena con ▶ en la biblioteca
+ * @returns {Promise<Object|null>} el análisis armónico
  */
-function _setupChannelTab(ch, snap, { name, async = false } = {}) {
-    tabPushPreloaded({
-        rawEvents:           snap.rawEvents.map(e => ({ ...e })),
-        tempoMap:            snap.tempoMap.map(e => ({ ...e })),
-        ppqn:                snap.ppqn,
-        totalTicks:          snap.totalTicks,
-        midiData:            snap.midiData ? JSON.parse(JSON.stringify(snap.midiData)) : null,
-        instrumentNames:     [...snap.instrumentNames],
-        currentMidiFileName: snap.currentMidiFileName,
-        currentTimeSig:      { ...snap.currentTimeSig },
-        selectedChannel:     ch,
-        ...(name ? { name } : {}),
+function _openFromLibrary(sources, name, { async = true, compact = false } = {}) {
+    const built = libraryBuildTab(sources, { compact });
+    if (!built) return Promise.resolve(null);
+    if (state.reproduciendo) stop();
+    const { tempoMismatch, tempoBpm, gapsCut, leadCut, ...preload } = built;
+
+    // Zoom inicial: el mínimo (como tras pulsar 3 veces "reducir zoom") para ver
+    // la pista entera de un vistazo. En canciones muy largas drawPianoRoll lo
+    // reduce aún más si no cabe en el canvas.
+    tabPushPreloaded({ ...preload, name, ...LIBRARY_OPEN_ZOOM });
+
+    // Volver al inicio del grid (el listener de scroll sincroniza chord row y regla)
+    const gs = document.getElementById('gridScroll');
+    if (gs) gs.scrollLeft = 0;
+    if (document.getElementById('activeNotesPanel')) activeNotesPanelRefresh();
+
+    if (tempoMismatch) {
+        libraryPanelNotice(`⚠ Los archivos combinados tienen tempos distintos: se usa el más lento (${tempoBpm} BPM).`);
+    }
+
+    const ch = preload.selectedChannel;
+    const ts = preload.currentTimeSig;
+    // Origen: un archivo/canal por línea (en un combinado, todos los que lo forman)
+    const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const lines = preload.source.map(s => {
+        const c = libraryGet(s.fileId)?.summary.channels.find(x => x.channel === s.channel);
+        const instr = c && c.name !== `Canal ${s.channel + 1}` ? ` · ${esc(c.name)}` : '';
+        return `&nbsp;&nbsp;📄 ${esc(s.fileName)} · Canal ${s.channel + 1}${instr}${c ? ` (${c.noteCount} notas)` : ''}`;
     });
-    enableInstrumentSelection();
-    return _buildChannelGrid(ch, { async });
+    debugDiv.innerHTML =
+        (preload.source.length > 1
+            ? `<strong>Combinado de ${preload.source.length} canales:</strong><br>`
+            : `<strong>Abierto desde la biblioteca:</strong><br>`) +
+        lines.join('<br>') + '<br>' +
+        (compact ? `✂ Sin silencios (como suena con ▶): ` +
+            (leadCut ? 'silencio inicial quitado y ' : '') +
+            `${gapsCut} silencio${gapsCut !== 1 ? 's' : ''} de más de 2 s acortado${gapsCut !== 1 ? 's' : ''} a 0,5 s.<br>` : '') +
+        (tempoMismatch ? `⚠ Tempos distintos: se usa el más lento (${tempoBpm} BPM).<br>` : '') +
+        `PPQN=${preload.ppqn} | Compás: ${ts.numerator}/${ts.denominator} (${ts.stepsPerMeasure} pasos/compás) | ` +
+        `Duración: ${preload.totalTicks} ticks | Eventos: ${preload.rawEvents.length}`;
+
+    const pending = _buildChannelGrid(ch, { async });
+    _scrollToNotesOnMobile();
+    return pending.then((analysis) => {
+        if (analysis) {
+            debugDiv.innerHTML +=
+                `<br><strong>Análisis armónico:</strong> Tonalidad: ${state.currentKey} | ` +
+                `Segmentos: ${state.currentHarmonicSegments.length} | Frases: ${state.currentPhraseSegments.length}`;
+        }
+        return analysis;
+    });
 }
+
+// Zoom con el que se abren las pistas de la biblioteca (px por paso / por fila)
+const LIBRARY_OPEN_ZOOM = { stepWidth: 8, rowHeight: 10 };
+
+/**
+ * En móvil las 6 octavas del grid no caben en pantalla: al abrir una pista o
+ * comprimir, desplaza el grid en vertical para centrar el rango de notas que
+ * se usan (si no cabe entero, muestra desde la nota más aguda).
+ */
+function _scrollToNotesOnMobile() {
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    const gs = document.getElementById('gridScroll');
+    if (!gs || !state.noteRows.length) return;
+
+    let top = Infinity, bottom = -Infinity;
+    for (const key of Object.keys(state.gridData.cells)) {
+        const idx = state.noteRows.indexOf(Number(key.split(',')[0]));
+        if (idx < 0) continue;
+        if (idx < top)    top = idx;
+        if (idx > bottom) bottom = idx;
+    }
+    if (top === Infinity) return;
+
+    const rh     = state.rowHeight;
+    const yTop   = top * rh;
+    const span   = (bottom + 1) * rh - yTop;
+    const viewH  = gs.clientHeight;
+    const target = span >= viewH ? yTop : yTop + span / 2 - viewH / 2;
+    gs.scrollTop = Math.max(0, Math.min(gs.scrollHeight - viewH, target));
+}
+
+// ---- Panel de la biblioteca → apertura de pestañas ----
+libraryPanelCallbacks.onOpen = (sources, name, { compact = false } = {}) => {
+    // En pantallas estrechas (móvil) el panel tapa el grid: cerrarlo al abrir una pista
+    if (window.matchMedia('(max-width: 768px)').matches) toggleLibraryPanel(false);
+
+    // Pista suelta que ya tiene tab (normal o sin silencios, por separado) → volver a ese tab
+    if (sources.length === 1) {
+        const idx = tabIndexBySource(sources[0].fileId, sources[0].channel, compact);
+        if (idx >= 0) { tabSwitch(idx); return; }
+    }
+    _openFromLibrary(sources, name, { compact });
+};
+libraryPanelCallbacks.onPreviewStart = () => { if (state.reproduciendo) stop(); };
+libraryPanelCallbacks.onLayoutChange = () => { drawMinimap(); };
 
 /**
  * 🤖 Comprime la partitura del tab ACTIVO a las teclas físicas del Motor Map
@@ -438,108 +476,15 @@ function comprimirTabActual() {
         currentMidiFileName: baseName.endsWith('_motores') ? baseName : baseName + '_motores',
         selectedChannel:     ch,
         name: '🤖 ' + (baseName.length > 12 ? baseName.slice(0, 12) + '…' : baseName),
+        ...LIBRARY_OPEN_ZOOM,   // mismo zoom que al abrir una pista de la biblioteca
     });
-    enableInstrumentSelection();
 
     // Conservar el heat pre-compresión para la comparación antes/después
     state.heatMapDataPreCompresion = heatPre;
-    return _buildChannelGrid(ch, { keepHeatPre: true });
+    const pending = _buildChannelGrid(ch, { keepHeatPre: true });
+    _scrollToNotesOnMobile();
+    return pending;
 }
-
-// ---- Cargar instrumento y mostrar grid ----
-loadInstrumentBtn.addEventListener('click', () => {
-    if (state.selectedChannel === null) {
-        return;
-    }
-
-    // H2: si hay reproducción activa → hot-swap en caliente
-    if (state.reproduciendo) {
-        // Reconstruir el grid con el nuevo canal sin parar el audio
-        buildGridFromChannel(state.selectedChannel);
-        drawTimelineRuler();
-
-        // Enviar al ESP32 solo los pasos que quedan por sonar
-        if (state.wsConnected) {
-            const remaining = buildRemainingSequence(MOTOR_MAP, state.pasoActual);
-            if (remaining) {
-                const blocks = validateSequenceSize(remaining);
-                sendCommand('APPEND\n' + blocks[0]);
-                if (blocks.length > 1) {
-                    setTimeout(() => sendCommand('APPEND\n' + blocks[1]), 100);
-                }
-            }
-        }
-
-        // Actualizar análisis armónico sin interrumpir la melodía
-        const analysis = performHarmonicAnalysis(state.selectedChannel);
-        if (analysis) {
-            state.currentHarmonicSegments = analysis.segments;
-            state.currentKey = analysis.key.tonic + (analysis.key.mode === 'minor' ? 'm' : '');
-            drawChordRow(state.currentHarmonicSegments, analysis.key);
-        }
-
-        // Recalcular heat map y puntos de respiración en modo hot-swap
-        _refreshHeatMap();
-        calcularBreathingPoints();
-
-        // Refrescar panel de notas activas si está abierto
-        if (document.getElementById('activeNotesPanel')) activeNotesPanelRefresh();
-
-        return;
-    }
-
-    // H2: flujo normal (sin reproducción activa)
-    const ch = state.selectedChannel;
-
-    // Si el tab activo ya tiene contenido, abrir el canal en uno nuevo.
-    // (Si está vacío, reutilizamos el tab actual: no creamos uno nuevo.)
-    if (Object.keys(state.gridData.cells).length > 0) {
-        tabPushPreloaded({ ..._captureSnapshot(), selectedChannel: ch });
-        // enableInstrumentSelection filtra por canales con noteOn (igual que al cargar el MIDI),
-        // evitando que _tabRestoreFrom muestre canales con programChange pero sin notas.
-        enableInstrumentSelection();
-        tabRender();
-    }
-
-    // Volver al inicio del grid al cargar un nuevo canal
-    const _gs = document.getElementById('gridScroll');
-    if (_gs) _gs.scrollLeft = 0;  // el listener de scroll sincroniza chordRow y ruler
-
-    // Refrescar panel de notas activas si está abierto
-    if (document.getElementById('activeNotesPanel')) activeNotesPanelRefresh();
-
-    // Debug del grid (no depende del análisis: disponible de inmediato)
-    const _numMeasures = Math.ceil(state.totalSteps / state.currentTimeSig.stepsPerMeasure);
-    debugDiv.innerHTML +=
-        `<br><strong>Grid generado:</strong> ${state.instrumentNames[ch]}, ` +
-        `<strong>${_numMeasures} compases</strong>, ` +
-        `Pasos=${state.totalSteps}, Rango=${state.noteRows[0]}–${state.noteRows[state.noteRows.length - 1]}, ` +
-        `Zoom=${state.stepWidth}px/paso, Canvas=${canvas.width}×${canvas.height}px`;
-
-    // Actualizar nombre del tab: nombre del instrumento seguido del archivo MIDI
-    const _instrName = state.instrumentNames[ch] || `Canal ${ch + 1}`;
-    const _fileName  = state.currentMidiFileName || 'Sin título';
-    tabMarkFileLoaded(`${_instrName} - ${_fileName}`);
-
-    // Lógica de setup compartida — el análisis armónico corre en el worker.
-    // Todo lo que dependa de la tonalidad/segmentos se aplica al resolver.
-    _buildChannelGrid(ch, { async: true }).then((analysis) => {
-        if (analysis) {
-            const cadCounts = state.currentPhraseSegments.reduce((acc, p) => {
-                acc[p.cadenceType] = (acc[p.cadenceType] || 0) + 1; return acc;
-            }, {});
-            const cadText = Object.entries(cadCounts)
-                .map(([t, n]) => `${n} ${t}`).join(', ') || '—';
-
-            debugDiv.innerHTML +=
-                `<br><strong>Análisis armónico:</strong> Tonalidad: ${state.currentKey} ` +
-                `(correlación: ${analysis.key.correlation.toFixed(2)}) | ` +
-                `Segmentos: ${state.currentHarmonicSegments.length} | ` +
-                `Bloques fusionados: ${state.currentFusedSegments.length} (cada ${state.fusionStepsPerUnit} pasos) | ` +
-                `Frases: ${state.currentPhraseSegments.length} (${cadText})`;
-        }
-    });
-});
 
 // ---- Select nivel de vista armónica ----
 document.getElementById('viewLevelSelect').addEventListener('change', function () {
@@ -570,6 +515,7 @@ stopBtn.onclick  = stop;
 // playback.js no toca el DOM: dispara estos callbacks y aquí actualizamos
 // botones, mensaje de estado y playhead del piano roll.
 playbackCallbacks.onStart = () => {
+    libraryPreviewStop();   // la escucha de un canal de la biblioteca se para al pulsar Play
     playBtn.disabled = true;
     stopBtn.disabled = false;
 };
@@ -698,20 +644,6 @@ function _enableAllButtons() {
     const bpmEl = document.getElementById('bpmInput');
     if (bpmEl && state.tempoPoints[0]) bpmEl.value = Math.round(state.tempoPoints[0].bpm);
 
-    // Selector de canal
-    if (state.selectedChannel !== null) {
-        let opt = instrumentSelect.querySelector(`option[value="${state.selectedChannel}"]`);
-        if (!opt) {
-            opt = document.createElement('option');
-            opt.value       = state.selectedChannel;
-            opt.textContent = `Canal ${state.selectedChannel + 1}`;
-            instrumentSelect.appendChild(opt);
-        }
-        instrumentSelect.value    = state.selectedChannel;
-        instrumentSelect.disabled = false;
-        loadInstrumentBtn.disabled = false;
-    }
-
     // Transporte y herramientas
     playBtn.disabled = false;
     _enableMeasureButtons();
@@ -735,32 +667,11 @@ function _enableAllButtons() {
 // persistence.js dispara estos callbacks; aquí gestionamos la UI.
 projectCallbacks.onApplied      = _enableAllButtons;
 
-// ---- Callbacks de UI de mml-parser.js (desacople DOM) ----
-// mml-parser puebla el estado y dispara onLoaded(result); aquí actualizamos la
-// barra (BPM, ruler), el panel de debug, el selector y construimos el grid.
-mmlCallbacks.onError = (msg) => { console.error('[mml]', msg); };
-mmlCallbacks.onLoaded = (result) => {
-    // BPM input
-    const bpmInput = document.getElementById('bpmInput');
-    if (bpmInput) bpmInput.value = result.bpm;
-
-    // Etiqueta del ruler (MML siempre 4/4)
-    const rulerLabel = document.getElementById('rulerTimeSigLabel');
-    if (rulerLabel) rulerLabel.textContent = '4 / 4';
-
-    // Panel de debug
-    debugDiv.innerHTML =
-        `<strong>MML cargado</strong><br>` +
-        `Pistas: ${result.trackCount} | BPM: ${result.bpm} | PPQN: ${result.ppqn} | ` +
-        `Ticks totales: ${result.totalTicks}<br>` +
-        result.noteCounts.map((n, i) => `Pista ${i + 1}: ${n} notas`).join(' &nbsp;|&nbsp; ');
-
-    // Selector de canales + construir el grid de la primera pista
-    enableInstrumentSelection();
-    instrumentSelect.value = '0';
-    loadInstrumentBtn.disabled = false;
-    loadInstrumentBtn.click();
-};
+// ---- Callbacks de mml-parser.js ----
+// El MML importado se añade a la biblioteca como un archivo más (una pista por
+// canal); el usuario abre las pistas desde el panel.
+mmlCallbacks.onError  = (msg) => { console.error('[mml]', msg); libraryPanelNotice('⚠ MML: ' + msg); };
+mmlCallbacks.onLoaded = (result, text, name) => { libraryPanelAddMML(name, text); };
 
 // ---- Inicializar eventos del canvas (editor.js) ----
 initCanvasEvents();
@@ -996,29 +907,6 @@ function cleanNotesFromPanel(btn) {
     }
 }
 
-/**
- * Botón «⤵ Fusionar izq.»: añade al tab activo las notas del tab de la
- * izquierda, sincronizadas en el mismo tiempo. Quedan seleccionadas. Ctrl+Z.
- */
-function mergeFromLeftTabUI() {
-    if (!hasTabToLeft()) {
-        console.warn('[merge] no hay tab a la izquierda');
-        return;
-    }
-    const { added, merged } = mergeFromLeftTab();
-    if (added === 0 && merged === 0) {
-        console.warn('[merge] el tab izquierdo no tiene notas');
-        return;
-    }
-    console.log(`[merge] +${added} notas añadidas, ${merged} fusionadas (Ctrl+Z revierte)`);
-    const btn = document.getElementById('mergeLeftBtn');
-    if (btn) {
-        const prev = btn.textContent;
-        btn.textContent = `✓ +${added}`;
-        setTimeout(() => { btn.textContent = prev; }, 1100);
-    }
-}
-
 function openEsp32LogWindow() {
     const mode = document.getElementById('connModeSelect')?.value || 'wifi';
 
@@ -1029,28 +917,35 @@ body{font-family:monospace;background:#f4f4f8;color:#1a1a2e;display:flex;flex-di
 #tb{display:flex;gap:6px;align-items:center;flex-shrink:0;}
 button{background:#e0e0ec;border:1px solid #bbb;color:#333;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px;}
 button:hover{background:#c8c8e0;color:#000;}
-#L{flex:1;overflow-y:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#ffffff;border:1px solid #ccc;border-radius:4px;padding:8px;color:#1a6630;}`
+#L{flex:1;overflow-y:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#ffffff;border:1px solid #ccc;border-radius:4px;padding:8px;color:#1a6630;}
+#cmd{display:flex;gap:6px;align-items:center;flex-shrink:0;padding-top:4px;border-top:1px solid #ccc;}
+#cmdInput{flex:1;background:#ffffff;border:1px solid #bbb;color:#1a1a2e;font-family:monospace;font-size:11px;padding:4px 8px;border-radius:4px;outline:none;}
+#cmdInput:focus{border-color:#3355bb;}
+button.ok{border-color:#3a8a5a;color:#1a6a3a;}
+button.danger{border-color:#bb4444;color:#9a1a1a;}`
         : `*{box-sizing:border-box;margin:0;padding:0;}
 body{font-family:monospace;background:#111122;color:#00ff88;display:flex;flex-direction:column;height:100vh;padding:8px;gap:6px;}
 #tb{display:flex;gap:6px;align-items:center;flex-shrink:0;}
 button{background:#1a1a33;border:1px solid #445;color:#aaa;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:11px;}
 button:hover{background:#2a2a55;color:#fff;}
-#L{flex:1;overflow-y:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#080816;border:1px solid #2a2a44;border-radius:4px;padding:8px;}`;
+#L{flex:1;overflow-y:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all;background:#080816;border:1px solid #2a2a44;border-radius:4px;padding:8px;}
+#cmd{display:flex;gap:6px;align-items:center;flex-shrink:0;padding-top:4px;border-top:1px solid #2a2a44;}
+#cmdInput{flex:1;background:#080816;border:1px solid #334;color:#adf;font-family:monospace;font-size:11px;padding:4px 8px;border-radius:4px;outline:none;}
+#cmdInput:focus{border-color:#6688cc;}
+button.ok{border-color:#44aa66;color:#aaffaa;}
+button.danger{border-color:#aa4444;color:#ffaaaa;}`;
 
     if (mode === 'serial') {
         const w = window.open('', 'ESP32Log', 'width=700,height=500,resizable=yes,scrollbars=yes');
         w.document.write(`<!DOCTYPE html><html><head><title>ESP32 Log (Serie)</title>
-<style>${_CSS}
-#cmd{display:flex;gap:6px;align-items:center;flex-shrink:0;padding-top:4px;border-top:1px solid #2a2a44;}
-#cmdInput{flex:1;background:#080816;border:1px solid #334;color:#adf;font-family:monospace;font-size:11px;padding:4px 8px;border-radius:4px;outline:none;}
-</style></head><body>
+<style>${_CSS}</style></head><body>
 <div id="tb">
   <span style="color:#ff4466;font-weight:bold;font-size:12px;letter-spacing:2px">ESP32 LOG</span>
   <span style="font-size:10px;color:#44aaff;">Serie (COM)</span>
   <button onclick="autoScroll=!autoScroll;this.textContent=autoScroll?'▼ Auto':'— Fijo'">▼ Auto</button>
   <button onclick="window.opener._serialLog='';prev='';document.getElementById('L').textContent=''">🗑 Limpiar</button>
-  <button onclick="setWifi()" title="Conecta el ESP32 a una red WiFi" style="border-color:#44aa66;color:#aaffaa;">＋ WiFi</button>
-  <button onclick="resetWifi()" title="Borra la red WiFi del ESP32 y lo reinicia en modo AP" style="border-color:#aa4444;color:#ffaaaa;">⟳ Reset WiFi</button>
+  <button onclick="setWifi()" title="Conecta el ESP32 a una red WiFi" class="ok">＋ WiFi</button>
+  <button onclick="resetWifi()" title="Borra la red WiFi del ESP32 y lo reinicia en modo AP" class="danger">⟳ Reset WiFi</button>
 </div>
 <pre id="L"></pre>
 <div id="cmd">
@@ -1109,17 +1004,14 @@ setInterval(u,300);u();
     const ip = document.getElementById('esp32IpInput')?.value?.trim() || ESP32_IP;
     const w  = window.open('', 'ESP32Log', 'width=700,height=500,resizable=yes,scrollbars=yes');
     w.document.write(`<!DOCTYPE html><html><head><title>ESP32 Log</title>
-<style>${_CSS}
-#cmd{display:flex;gap:6px;align-items:center;flex-shrink:0;padding-top:4px;border-top:1px solid #2a2a44;}
-#cmdInput{flex:1;background:#080816;border:1px solid #334;color:#adf;font-family:monospace;font-size:11px;padding:4px 8px;border-radius:4px;outline:none;}
-</style></head><body>
+<style>${_CSS}</style></head><body>
 <div id="tb">
   <span style="color:#ff4466;font-weight:bold;font-size:12px;letter-spacing:2px">ESP32 LOG</span>
   <span style="font-size:10px;color:#556;">${ip}</span>
   <button onclick="autoScroll=!autoScroll;this.textContent=autoScroll?'▼ Auto':'— Fijo'">▼ Auto</button>
   <button onclick="document.getElementById('L').textContent='';seen=''">🗑 Limpiar</button>
-  <button onclick="setWifi()" title="Conecta el ESP32 a una red WiFi" style="border-color:#44aa66;color:#aaffaa;">＋ WiFi</button>
-  <button onclick="resetWifi()" title="Borra la red WiFi del ESP32 y lo reinicia en modo AP" style="border-color:#aa4444;color:#ffaaaa;">⟳ Reset WiFi</button>
+  <button onclick="setWifi()" title="Conecta el ESP32 a una red WiFi" class="ok">＋ WiFi</button>
+  <button onclick="resetWifi()" title="Borra la red WiFi del ESP32 y lo reinicia en modo AP" class="danger">⟳ Reset WiFi</button>
 </div>
 <pre id="L"></pre>
 <div id="cmd">
@@ -1182,7 +1074,6 @@ function initMIDI() {
         onsuccess: () => {
             state.soundfontLoaded = true;
             console.log("MIDI.js: SoundFont cargado.");
-            if (state.midiData) enableInstrumentSelection();
 
             // H1: conectar con el ESP32 una vez el audio está listo
             initWebSocket();
@@ -1196,6 +1087,13 @@ function initMIDI() {
 }
 
 initMIDI();
+initAudioUnlock();        // iPhone/iPad: reactivar el audio de MIDI.js en el primer toque
+initChordPanelRepeat();   // casilla "Repetir" del panel de acordes
+
+// ---- Biblioteca MIDI: panel lateral + archivos guardados en el navegador ----
+initLibraryPanel();
+// Biblioteca vacía (primera visita, incógnito…) → importar los MIDI de ejemplo de elper.es
+libraryInit().then(libraryPanelRefresh).then(libraryPanelLoadDefaults);
 
 // ---- Auto-STOP cuando ESP32 termina reproducción ----
 state.onStoppedCallback = () => {
@@ -1215,10 +1113,25 @@ function closeHelpModal() {
     document.getElementById('helpModal').style.display = 'none';
 }
 
+// "Foco" de la regla / minimap / grid para Enter = Play/Stop: se activa al
+// pulsar en ellos y se pierde al pulsar en cualquier otro sitio. (Son canvas
+// que no reciben foco real: sus mousedown hacen preventDefault.)
+let _timelineFocus = false;
+document.addEventListener('pointerdown', (e) => {
+    _timelineFocus = !!e.target.closest?.('.ruler-wrapper, .minimap-wrapper, #gridScroll');
+}, true);
+
 // Cerrar con Escape · Undo/Redo con Ctrl+Z / Ctrl+Y · Selección con Delete/Ctrl+C
 document.addEventListener('keydown', (e) => {
     const sel = getSelectionState();   // { selCells:[...], selActive }
     const hasSel = sel.selCells.length > 0;
+
+    // F1: abrir la ayuda (también desde el menú ❓ Ayuda)
+    if (e.key === 'F1') {
+        e.preventDefault();
+        showHelpModal();
+        return;
+    }
 
     // Escape: primero limpia selección si la hay, luego cierra modal
     if (e.key === 'Escape') {
@@ -1231,6 +1144,50 @@ document.addEventListener('keydown', (e) => {
     const inInput = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable;
     if (inInput) return;
 
+    // Enter = Play / Stop, solo si lo último que se pulsó fue la regla, el
+    // minimap o el grid (también con el panel de acordes abierto: toca el
+    // grid / el bucle, no el acorde). preventDefault evita que un botón con
+    // el foco (p. ej. ▶ tras pulsarlo) reciba también el clic.
+    if (e.key === 'Enter' && _timelineFocus && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
+        if (e.target.tagName === 'SELECT') return;
+        e.preventDefault();
+        if (!e.repeat) togglePlay();
+        return;
+    }
+
+    // B = modo dibujo (arrastrar en vacío crea notas largas). Con el panel Motor
+    // abierto las letras tocan motores, así que ahí no se usa.
+    if (e.key.toLowerCase() === 'b' && !e.ctrlKey && !e.altKey && !e.metaKey && !state.motorEscalaPanelOpen) {
+        e.preventDefault();
+        toggleDrawMode();
+        return;
+    }
+
+    // L = encender/apagar el bucle (la región se conserva)
+    if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.altKey && !e.metaKey && !state.motorEscalaPanelOpen) {
+        e.preventDefault();
+        toggleLoopAB();
+        return;
+    }
+
+    // Ctrl+L = bucle sobre las notas seleccionadas (redondeado a tiempos) y activarlo
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        if (!hasSel) return;
+        let a = Infinity, b = -Infinity;
+        for (const k of sel.selCells) {
+            const cell = state.gridData.cells[k];
+            if (!cell) continue;
+            const s = parseInt(k.split(',')[1]);
+            a = Math.min(a, s);
+            b = Math.max(b, s + (cell.duration || 1));
+        }
+        if (!(b > a)) return;
+        const spb = state.currentTimeSig?.stepsPerBeat || 4;
+        setLoopRegion(Math.floor(a / spb) * spb, Math.ceil(b / spb) * spb);
+        return;
+    }
+
     // Mover la selección por el grid con las flechas:
     //   ←/→ = ±1 paso · ↑/↓ = ±1 semitono · Shift+↑/↓ = ±1 octava (12 semitonos)
     if (hasSel && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -1238,7 +1195,7 @@ document.addEventListener('keydown', (e) => {
         const oct = e.shiftKey ? 12 : 1;
         if      (e.key === 'ArrowLeft')  dStep = -1;
         else if (e.key === 'ArrowRight') dStep =  1;
-        else if (e.key === 'ArrowUp')    dRow  = -oct;   // ↑ = subir en pantalla (índice menor en noteRows)
+        else if (e.key === 'ArrowUp')    dRow  = -oct;   // ↑ = subir en pantalla = más agudo (filas de agudo a grave)
         else if (e.key === 'ArrowDown')  dRow  =  oct;
         if (moveSelection(dStep, dRow)) { e.preventDefault(); return; }
     }
@@ -1273,37 +1230,7 @@ document.addEventListener('keydown', (e) => {
         e.preventDefault();
         historyRedo();
     }
-
-    // Abrir todos los canales en tabs separados
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        openAllInstruments();
-    }
 });
-
-// ---- Abrir cada canal MIDI en un tab independiente ----
-function openAllInstruments() {
-    const opts = Array.from(
-        instrumentSelect.querySelectorAll('option[value]:not([value=""])')
-    );
-    if (opts.length === 0) {
-        return;
-    }
-
-    // Captura el estado MIDI antes de mover tabs
-    const snap = _captureSnapshot();
-
-    tabSaveCurrent();
-    const startIdx = tabNextIndex();   // índice del primer tab nuevo
-
-    opts.forEach((opt) => {
-        const chName = opt.textContent.trim();
-        _setupChannelTab(parseInt(opt.value), snap, { name: chName });
-        tabUpdateActive({ name: chName, isDirty: false }, true);  // graba el grid construido en este slot
-    });
-
-    tabSwitch(startIdx);   // activa el primer tab nuevo
-}
 
 // ---- Conexión ESP32 (modal) ──────────────────────────────────
 function _connectEsp32() {
@@ -1356,7 +1283,7 @@ Object.assign(window, {
     state,
 
     // datos / análisis
-    loadMIDIFile, enableInstrumentSelection,
+    loadMIDIFile, toggleLibraryPanel,
     loadMMLText, openMMLImportModal, closeMMLImportModal,
     performHarmonicAnalysis, performHarmonicAnalysisFromGrid,
     getHarmonicSegments, detectKey, findChord, analyzeChordsOnSegments,
@@ -1372,7 +1299,7 @@ Object.assign(window, {
 
     // regla
     drawTimelineRuler, toggleTempoEditMode, toggleLoopAB,
-    updateRulerPlayhead, _updateAbBtn,
+    updateRulerPlayhead, _updateAbBtn, setLoopRegion, clearLoopRegion,
 
     // minimap / velocidades / calor
     drawMinimap, toggleVelocityLane, drawVelocityLane,
@@ -1396,7 +1323,7 @@ Object.assign(window, {
     // historial / edición
     historyPush, historyUndo, historyRedo, historyClear,
     copyFragment, pasteFragment, moveSelection, deleteFragment,
-    selectionDelete, selectionCopy, selectionClear, _updateFragmentButtons,
+    selectionDelete, selectionCopy, selectionClear, _updateFragmentButtons, toggleDrawMode,
 
     // persistencia / recientes
     saveProject, loadProject, _applyProjectData,
@@ -1404,7 +1331,6 @@ Object.assign(window, {
 
     // tabs
     tabSwitch, tabNew, tabNewWithDialog, tabClose, tabMarkFileLoaded, tabMarkDirty,
-    mergeFromLeftTabUI,
 
     // tema / transposición
     setTheme, toggleTheme, toggleTransposePanel, _sliderRange,
@@ -1416,11 +1342,11 @@ Object.assign(window, {
     buildLedMappingCmd, validateSequenceSize,
     comprimirAMotores,
     MOTOR_MAP, motorForNote, motorMapUI, motorMapExport, motorMapImport,
-    toggleMotorMapPanel, ledForNote, _mmReleaseAllNotes, _mmPanelTest,
+    toggleMotorMapPanel, ledForNote, _mmReleaseAllNotes,
     _renderMotorMapPanelRows, _renderMotorMapRows, _mmListenForKey, _mmEdit,
 
     // entry-point local
-    openAllInstruments, openEsp32LogWindow, showHelpModal, closeHelpModal,
+    openEsp32LogWindow, showHelpModal, closeHelpModal,
     toggleMotorEscalaPanel, _connectEsp32, _onConnModeCheckChange, toggleEsp32Modal,
     toggleAppMenu, closeAppMenu, comprimirTabActual,
 });
@@ -1431,6 +1357,10 @@ Object.assign(window, {
 // ============================================================
 function _initDefaultDocument() {
     _doLoadBlankGrid(8);   // 8 compases en 4/4 (16 pasos/compás)
+    // Mismo zoom que al abrir una pista de la biblioteca
+    applyZoom(LIBRARY_OPEN_ZOOM.stepWidth, LIBRARY_OPEN_ZOOM.rowHeight);
+    const gs = document.getElementById('gridScroll');
+    if (gs) gs.scrollLeft = 0;
 }
 
 if (document.readyState === 'loading') {
