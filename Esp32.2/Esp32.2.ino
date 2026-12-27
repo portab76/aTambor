@@ -12,40 +12,40 @@
 // Los PCAs se detectan automáticamente en setup() via I2C scan.
 // ============================================================
 
-#define MAX_PCA_SLOTS   8
-#define MOTORS_PER_PCA  16
-#define MAX_SERVOS_ABS  (MAX_PCA_SLOTS * MOTORS_PER_PCA)  // 128
+#define MAX_PCA_SLOTS 8
+#define MOTORS_PER_PCA 16
+#define MAX_SERVOS_ABS (MAX_PCA_SLOTS * MOTORS_PER_PCA)  // 128
 
 // Dual I2C bus
-#define SDA_BUS0  21
-#define SCL_BUS0  22
-#define SDA_BUS1  16
-#define SCL_BUS1  17
+#define SDA_BUS0 21
+#define SCL_BUS0 22
+#define SDA_BUS1 16
+#define SCL_BUS1 17
 
 uint8_t numPcasDetected = 0;
 uint8_t numServosActive = 0;
 
 Adafruit_PWMServoDriver pcaArray[MAX_PCA_SLOTS];
-bool                    pcaPresent[MAX_PCA_SLOTS] = {false};
+bool pcaPresent[MAX_PCA_SLOTS] = { false };
 
-#define SERVO_MIN     150    // PWM → 0°
-#define SERVO_MAX     600    // PWM → 180°
-#define SERVO_NEUTRAL 375    // PWM → 90°
+#define SERVO_MIN 150      // PWM → 0°
+#define SERVO_MAX 600      // PWM → 180°
+#define SERVO_NEUTRAL 375  // PWM → 90°
 
-uint8_t frecuenciaPWM = 60; // Hz
+uint8_t frecuenciaPWM = 60;  // Hz
 
-int posicionActual[MAX_SERVOS_ABS] = {0};
+int posicionActual[MAX_SERVOS_ABS] = { 0 };
 int homePosicion[MAX_SERVOS_ABS];
 
 // ============================================================
 // WS2812B LED STRIP
 // ============================================================
 
-#define LED_DATA_PIN  5
-#define NUM_LEDS      60
+#define LED_DATA_PIN 5
+#define NUM_LEDS 60
 
-CRGB    leds[NUM_LEDS];
-bool    ledsDirty = false;
+CRGB leds[NUM_LEDS];
+bool ledsDirty = false;
 
 // Mapeo motor → índice LED + color (255 = sin LED asignado).
 // Configurado desde el browser con 'L motor ledIdx hue sat;' antes de cada PLAY.
@@ -60,8 +60,8 @@ uint8_t ledOnlyHue[NUM_LEDS];
 uint8_t ledOnlySat[NUM_LEDS];
 void initMotorToLed() {
   memset(motorToLed, 255, sizeof(motorToLed));
-  memset(motorHue,   128, sizeof(motorHue));
-  memset(motorSat,   230, sizeof(motorSat));
+  memset(motorHue, 128, sizeof(motorHue));
+  memset(motorSat, 230, sizeof(motorSat));
   memset(ledOnlyHue, 128, sizeof(ledOnlyHue));
   memset(ledOnlySat, 230, sizeof(ledOnlySat));
 }
@@ -72,30 +72,30 @@ void initMotorToLed() {
 // MAX_MOV_POR_MOTOR 800 ≈ 32 compases a semicorchea por motor.
 // ============================================================
 
-#define MAX_MOV_POR_MOTOR  800
-#define MAX_EVENTOS        7000
+#define MAX_MOV_POR_MOTOR 800
+#define MAX_EVENTOS 7000
 
 struct MovimientoMotor {
-  uint16_t tiempo;      // Duración en ms
-  int8_t   velocidad;   // -100..100  (0 = neutro/silencio)
-  bool     invertido;   // Invertir dirección del golpe
+  uint16_t tiempo;   // Duración en ms
+  int8_t velocidad;  // -100..100  (0 = neutro/silencio)
+  bool invertido;    // Invertir dirección del golpe
 };
 
 // Empaquetado (7 bytes en vez de 8 con padding): con MAX_EVENTOS = 7000 ahorra
 // ~7 KB de DRAM estática, necesarios para que el .bss quepa en dram0_0_seg.
 struct __attribute__((packed)) EventoMotor {
-  uint32_t timestamp;   // ms desde inicio de reproducción
-  uint8_t  motor;
-  uint16_t posicion;    // valor PWM calculado
+  uint32_t timestamp;  // ms desde inicio de reproducción
+  uint8_t motor;
+  uint16_t posicion;  // valor PWM calculado
 };
 
 EventoMotor eventos[MAX_EVENTOS];
 
 // Colas dinámicas: se asignan en el primer uso (ensureMotorQueue)
-MovimientoMotor* colasMotores[MAX_SERVOS_ABS]        = {nullptr};
-uint16_t numMovimientosPorMotor[MAX_SERVOS_ABS]       = {0};
-uint16_t indiceEscrituraPorMotor[MAX_SERVOS_ABS]      = {0};
-uint16_t indiceLecturaPorMotor[MAX_SERVOS_ABS]        = {0};
+MovimientoMotor* colasMotores[MAX_SERVOS_ABS] = { nullptr };
+uint16_t numMovimientosPorMotor[MAX_SERVOS_ABS] = { 0 };
+uint16_t indiceEscrituraPorMotor[MAX_SERVOS_ABS] = { 0 };
+uint16_t indiceLecturaPorMotor[MAX_SERVOS_ABS] = { 0 };
 
 bool ensureMotorQueue(uint8_t motor) {
   if (colasMotores[motor] != nullptr) return true;
@@ -111,24 +111,24 @@ bool ensureMotorQueue(uint8_t motor) {
 // VARIABLES TEMPORALES (estado del parser m/t/v)
 // ============================================================
 
-uint8_t  motorTemporal         = 255;   // 255 = no definido
-uint16_t tiempoTemporal        = 0;
-bool     motorTemporalInvertido = false;
+uint8_t motorTemporal = 255;  // 255 = no definido
+uint16_t tiempoTemporal = 0;
+bool motorTemporalInvertido = false;
 
 // ============================================================
 // CONTROL DE REPRODUCCIÓN
 // ============================================================
 
-bool          modoRepeticion    = false;
+bool modoRepeticion = false;
 volatile bool detenerRepeticion = false;
-bool          reproduciendo     = false;
-bool          g_pendingPlay     = false;  // activado por p;/r; desde callback WS
+bool reproduciendo = false;
+bool g_pendingPlay = false;  // activado por p;/r; desde callback WS
 
 // Estado global del loop de reproducción (necesario para APPEND)
-uint16_t  g_numEventos   = 0;
-uint32_t  g_tiempoMaximo = 0;
-uint32_t  g_tiempoInicio = 0;   // millis() cuando arrancó la secuencia actual
-uint16_t  g_eventoActual = 0;   // índice del próximo evento a ejecutar
+uint16_t g_numEventos = 0;
+uint32_t g_tiempoMaximo = 0;
+uint32_t g_tiempoInicio = 0;  // millis() cuando arrancó la secuencia actual
+uint16_t g_eventoActual = 0;  // índice del próximo evento a ejecutar
 
 // ── NoteOn/NoteOff — estado por motor ────────────────────────
 // Timeout de seguridad: si el motor lleva NOTE_ON_TIMEOUT_MS en posición
@@ -136,7 +136,7 @@ uint16_t  g_eventoActual = 0;   // índice del próximo evento a ejecutar
 #define NOTE_ON_TIMEOUT_MS 2000
 
 uint32_t noteOnTimestamp[MAX_SERVOS_ABS];  // millis() del último NoteOn
-bool     noteOnActive[MAX_SERVOS_ABS];     // true = motor en posición de golpe
+bool noteOnActive[MAX_SERVOS_ABS];         // true = motor en posición de golpe
 
 // ── Robot como instrumento en vivo (MIDI Digger loop) ─────────
 // LOG_NOTAS 0: N/F/n/f/y no escriben en el log (una línea por nota
@@ -144,16 +144,22 @@ bool     noteOnActive[MAX_SERVOS_ABS];     // true = motor en posición de golpe
 // I2C_HZ: velocidad de los dos buses I2C hacia los PCA9685
 //   (100000 = la de antes; 400000 = 4× más rápido escribiendo acordes).
 #define LOG_NOTAS 0
-#define I2C_HZ    400000
+#define I2C_HZ 400000
 
 // Notas programadas: n <t> motor vel; / f <t> motor;
 // t = millis() del ESP32 en que debe sonar (el host lo calcula con 'y').
 // Así el ritmo no depende del jitter del PC ni del USB.
-#define MAX_NOTAS_PROG    96
-#define NOTA_PROG_MAX_ADELANTO 10000   // ms: más lejos que esto = error
-struct NotaProg { uint32_t t; uint8_t motor; uint8_t vel; bool on; bool usada; };
+#define MAX_NOTAS_PROG 96
+#define NOTA_PROG_MAX_ADELANTO 10000  // ms: más lejos que esto = error
+struct NotaProg {
+  uint32_t t;
+  uint8_t motor;
+  uint8_t vel;
+  bool on;
+  bool usada;
+};
 NotaProg notasProg[MAX_NOTAS_PROG];
-uint8_t  numNotasProg = 0;
+uint8_t numNotasProg = 0;
 void notaOn(uint8_t motor, uint8_t vel);
 void notaOff(uint8_t motor);
 void programarNota(const String& argumento, bool on);
@@ -161,18 +167,18 @@ void ejecutarNotasProgramadas();
 void borrarNotasProgramadas();
 
 // Parámetros de beat (enviados por el browser en el header de PLAY)
-uint32_t  g_stepMs       = 0;   // ms por semicorchea (0 = beat desactivado)
-uint32_t  g_ultimoBeat   = 0;   // timestamp del último beat emitido
-uint32_t  g_advanceMs    = 0;   // ms de anticipación LED Synthesia (0 = desactivado)
+uint32_t g_stepMs = 0;      // ms por semicorchea (0 = beat desactivado)
+uint32_t g_ultimoBeat = 0;  // timestamp del último beat emitido
+uint32_t g_advanceMs = 0;   // ms de anticipación LED Synthesia (0 = desactivado)
 
 // Marcadores de sincronía por compás (comando c N;)
 #define MAX_SYNC_MARKERS 200
-#define SYNC_MOTOR_ID    0xFF   // ID reservado para eventos de sync (no es un motor real)
-#define LED_ADV_ID       0xFE   // ID reservado para pre-eventos LED Synthesia (amarillo)
-#define LED_ONLY_ID      0xFD   // ID reservado para eventos LED-only (notas sin motor)
-                                // posicion: byte alto = ledIdx, byte bajo = 1 (on) / 0 (off)
+#define SYNC_MOTOR_ID 0xFF  // ID reservado para eventos de sync (no es un motor real)
+#define LED_ADV_ID 0xFE     // ID reservado para pre-eventos LED Synthesia (amarillo)
+#define LED_ONLY_ID 0xFD    // ID reservado para eventos LED-only (notas sin motor) \
+                            // posicion: byte alto = ledIdx, byte bajo = 1 (on) / 0 (off)
 uint32_t syncTimestamps[MAX_SYNC_MARKERS];
-uint8_t  numSyncMarkers = 0;
+uint8_t numSyncMarkers = 0;
 
 // Cola de eventos LED-only (notas sin motor). Cada entrada = un encendido o
 // apagado con su timestamp. Se rellena con el comando 'k ts ledIdx on;' antes
@@ -180,24 +186,27 @@ uint8_t  numSyncMarkers = 0;
 // Empaquetado (5 bytes) y capacidad acotada para no desbordar la DRAM: el bit 7
 // de ledIdxOn codifica on/off y los bits 0-6 el ledIdx (0-60 caben de sobra).
 #define MAX_LED_ONLY_EVENTS 2000
-struct __attribute__((packed)) LedOnlyEvent { uint32_t ts; uint8_t ledIdxOn; };
+struct __attribute__((packed)) LedOnlyEvent {
+  uint32_t ts;
+  uint8_t ledIdxOn;
+};
 LedOnlyEvent ledOnlyEvents[MAX_LED_ONLY_EVENTS];
-uint16_t     numLedOnlyEvents = 0;
+uint16_t numLedOnlyEvents = 0;
 
 // ============================================================
 // BUFFER SERIAL
 // ============================================================
 
 #define MAX_CMD_LENGTH 128
-char    cmdBuffer[MAX_CMD_LENGTH];
+char cmdBuffer[MAX_CMD_LENGTH];
 uint8_t cmdIndex = 0;
 
 // Buffer dinámico para comandos WS-protocol por serial (PLAY/STOP/APPEND/SETLED).
 // Se asigna en heap solo durante la recepción y se libera tras procesar.
 #define MAX_WS_SERIAL_LEN 9000
 static char* _wsSerBuf = nullptr;
-static int   _wsSerIdx  = 0;
-static bool  _wsSerMode = false;
+static int _wsSerIdx = 0;
+static bool _wsSerMode = false;
 
 // ============================================================
 // DECLARACIONES FORWARD
@@ -243,7 +252,7 @@ void wsPushBeat(uint32_t stepIndex);
 // ============================================================
 
 inline void setServoPWM(uint8_t motor, uint16_t pwm) {
-  uint8_t slot  = motor / MOTORS_PER_PCA;
+  uint8_t slot = motor / MOTORS_PER_PCA;
   uint8_t canal = motor % MOTORS_PER_PCA;
   if (slot >= MAX_PCA_SLOTS || !pcaPresent[slot]) {
     logMessage("WARN: motor " + String(motor) + " -> PCA[" + String(slot) + "] not present");
@@ -265,17 +274,17 @@ void logMessage(const String& mensaje) {
 // (BROWNOUT = la fuente no aguanta los servos) o un cuelgue (PANIC/WDT).
 const char* nombreReinicio(esp_reset_reason_t r) {
   switch (r) {
-    case ESP_RST_POWERON:   return "POWERON";
-    case ESP_RST_EXT:       return "EXT";
-    case ESP_RST_SW:        return "SW";
-    case ESP_RST_PANIC:     return "PANIC";
-    case ESP_RST_INT_WDT:   return "INT_WDT";
-    case ESP_RST_TASK_WDT:  return "TASK_WDT";
-    case ESP_RST_WDT:       return "WDT";
+    case ESP_RST_POWERON: return "POWERON";
+    case ESP_RST_EXT: return "EXT";
+    case ESP_RST_SW: return "SW";
+    case ESP_RST_PANIC: return "PANIC";
+    case ESP_RST_INT_WDT: return "INT_WDT";
+    case ESP_RST_TASK_WDT: return "TASK_WDT";
+    case ESP_RST_WDT: return "WDT";
     case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
-    case ESP_RST_BROWNOUT:  return "BROWNOUT";
-    case ESP_RST_SDIO:      return "SDIO";
-    default:                return "UNKNOWN";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    case ESP_RST_SDIO: return "SDIO";
+    default: return "UNKNOWN";
   }
 }
 
@@ -326,9 +335,7 @@ void setup() {
     if (pcaPresent[s]) highestSlot = s;
   }
   numServosActive = (highestSlot + 1) * MOTORS_PER_PCA;
-  Serial.println("Total PCAs: " + String(numPcasDetected) +
-                 " | Highest slot: " + String(highestSlot) +
-                 " | Active motors: 0-" + String(numServosActive - 1));
+  Serial.println("Total PCAs: " + String(numPcasDetected) + " | Highest slot: " + String(highestSlot) + " | Active motors: 0-" + String(numServosActive - 1));
 
   // Después de begin() de los PCA (la librería puede reiniciar el bus).
   Wire.setClock(I2C_HZ);
@@ -342,7 +349,7 @@ void setup() {
   // Test de arranque: barrido completo de los 60 LEDs (30 ms/LED → ~2 s total)
   fill_solid(leds, NUM_LEDS, CRGB::Black);
   for (int i = 0; i < NUM_LEDS; i++) {
-    leds[i] = CRGB(0, 100, 200);   // cian para distinguirlo del uso normal
+    leds[i] = CRGB(0, 100, 200);  // cian para distinguirlo del uso normal
     FastLED.show();
     delay(30);
   }
@@ -382,11 +389,11 @@ void loop() {
     char c = Serial.read();
 
     // Detectar inicio de comando WS-protocol (PLAY, STOP, APPEND, SETLED)
-    if (!_wsSerMode && _wsSerIdx == 0 &&
-        (c == 'P' || c == 'S' || c == 'A')) {
+    if (!_wsSerMode && _wsSerIdx == 0 && (c == 'P' || c == 'S' || c == 'A')) {
       if (!_wsSerBuf) _wsSerBuf = (char*)malloc(MAX_WS_SERIAL_LEN);
-      if (!_wsSerBuf) { logMessage("ERROR: sin heap para serial WS"); }
-      else _wsSerMode = true;
+      if (!_wsSerBuf) {
+        logMessage("ERROR: sin heap para serial WS");
+      } else _wsSerMode = true;
     }
 
     if (_wsSerMode) {
@@ -394,7 +401,7 @@ void loop() {
       if (c == '\0' || _wsSerIdx >= MAX_WS_SERIAL_LEN - 1) {
         _wsSerBuf[_wsSerIdx] = '\0';
         procesarComandoWs(String(_wsSerBuf));
-        _wsSerIdx  = 0;
+        _wsSerIdx = 0;
         _wsSerMode = false;
       } else {
         _wsSerBuf[_wsSerIdx++] = c;
@@ -451,7 +458,7 @@ void procesarComandoCmd(const String& comando) {
     String sub = comando.substring(start, end);
     sub.trim();
     if (sub.length() > 0) {
-      char   op  = sub[0];
+      char op = sub[0];
       String arg = sub.substring(1);
       arg.trim();
       procesarComandoComun(op, arg);
@@ -463,39 +470,40 @@ void procesarComandoCmd(const String& comando) {
 void procesarComandoComun(char comando, const String& argumento) {
   switch (comando) {
     case 'v': agregarMovimientoDesdeTemporales(argumento); break;
-    case 's': agregarPausaDesdeTemporales();               break;
-    case 't': configurarTiempoTemporal(argumento);         break;
-    case 'm': configurarMotorTemporal(argumento);          break;
+    case 's': agregarPausaDesdeTemporales(); break;
+    case 't': configurarTiempoTemporal(argumento); break;
+    case 'm': configurarMotorTemporal(argumento); break;
 
     case 'p':
-      modoRepeticion    = false;
+      modoRepeticion = false;
       detenerRepeticion = false;
-      g_pendingPlay     = true;   // loop() llama a ejecutarMovimientosParalelos()
+      g_pendingPlay = true;  // loop() llama a ejecutarMovimientosParalelos()
       break;
 
     case 'r':
-      modoRepeticion    = true;
+      modoRepeticion = true;
       detenerRepeticion = false;
-      g_pendingPlay     = true;
+      g_pendingPlay = true;
       break;
 
-    case 'c': {
-      uint32_t ts = (uint32_t)argumento.toInt();
-      if (numSyncMarkers < MAX_SYNC_MARKERS) {
-        syncTimestamps[numSyncMarkers++] = ts;
+    case 'c':
+      {
+        uint32_t ts = (uint32_t)argumento.toInt();
+        if (numSyncMarkers < MAX_SYNC_MARKERS) {
+          syncTimestamps[numSyncMarkers++] = ts;
+        }
+        break;
       }
-      break;
-    }
 
-    case 'e': borrarTodasLasColas();   break;
+    case 'e': borrarTodasLasColas(); break;
 
     case 'L': configurarLedMapping(argumento); break;
-    case 'K': configurarLedOnlyColor(argumento); break;   // K ledIdx hue sat (color notas sin motor)
-    case 'k': encolarLedOnlyEvent(argumento); break;      // k ts ledIdx on  (evento LED-only)
-    case 'l': mostrarTodasLasColas();  break;
+    case 'K': configurarLedOnlyColor(argumento); break;  // K ledIdx hue sat (color notas sin motor)
+    case 'k': encolarLedOnlyEvent(argumento); break;     // k ts ledIdx on  (evento LED-only)
+    case 'l': mostrarTodasLasColas(); break;
 
     case 'x':
-      modoRepeticion    = false;
+      modoRepeticion = false;
       detenerRepeticion = true;
       borrarNotasProgramadas();
       for (uint8_t i = 0; i < numServosActive; i++) noteOnActive[i] = false;
@@ -503,21 +511,21 @@ void procesarComandoComun(char comando, const String& argumento) {
       logMessage("Stop solicitado");
       break;
 
-    case 'N': noteOn(argumento);                 break;
-    case 'F': noteOff(argumento);               break;
-    case 'n': programarNota(argumento, true);    break;   // n t motor vel
-    case 'f': programarNota(argumento, false);   break;   // f t motor
-    case 'y':                                              // reloj: "y id" -> "y id <millis>"
+    case 'N': noteOn(argumento); break;
+    case 'F': noteOff(argumento); break;
+    case 'n': programarNota(argumento, true); break;   // n t motor vel
+    case 'f': programarNota(argumento, false); break;  // f t motor
+    case 'y':                                          // reloj: "y id" -> "y id <millis>"
       Serial.println("y " + argumento + " " + String(millis()));
       break;
 
-    case 'd': debugEstadoServos();              break;
-    case 'g': irAPosicionDirecta(argumento);    break;
+    case 'd': debugEstadoServos(); break;
+    case 'g': irAPosicionDirecta(argumento); break;
     case 'o': establecerHomePosicion(argumento); break;
-    case 'h': info();                           break;
+    case 'h': info(); break;
 
-    case 'W': configurarWifiSerie(argumento);   break;   // W ssid|pass
-    case 'R': resetWifiSerie();                 break;   // borra red y reinicia en AP
+    case 'W': configurarWifiSerie(argumento); break;  // W ssid|pass
+    case 'R': resetWifiSerie(); break;                // borra red y reinicia en AP
 
     default:
       logMessage("ERROR: Comando desconocido: " + String(comando));
@@ -548,7 +556,7 @@ void configurarWifiSerie(const String& argumento) {
   }
   logMessage("SetWiFi (serie) -> guardando red '" + ssid + "' y reiniciando...");
   Serial.flush();
-  WiFi.persistent(true);                  // fuerza persistencia en NVS
+  WiFi.persistent(true);  // fuerza persistencia en NVS
   WiFi.begin(ssid.c_str(), pass.c_str());
   delay(500);
   ESP.restart();
@@ -559,7 +567,7 @@ void configurarWifiSerie(const String& argumento) {
 void resetWifiSerie() {
   logMessage("Reset WiFi (serie) -> borrando credenciales NVS y reiniciando en modo AP...");
   Serial.flush();
-  WiFi.disconnect(true, true);            // desconecta + borra credenciales de NVS
+  WiFi.disconnect(true, true);  // desconecta + borra credenciales de NVS
   delay(500);
   ESP.restart();
 }
@@ -582,7 +590,7 @@ void configurarMotorTemporal(const String& argumento) {
     logMessage("ERROR: Motor " + String(motorNum) + " fuera de rango (0-" + String(numServosActive - 1) + ")");
     return;
   }
-  motorTemporal          = motorNum;
+  motorTemporal = motorNum;
   motorTemporalInvertido = invertir;
   logMessage("Motor: " + String(motorTemporal) + (motorTemporalInvertido ? " (inv)" : ""));
 }
@@ -597,22 +605,37 @@ void configurarTiempoTemporal(const String& argumento) {
 }
 
 void agregarMovimientoDesdeTemporales(const String& argumento) {
-  if (motorTemporal == 255) { logMessage("ERROR: Selecciona motor primero (m N)"); return; }
-  if (tiempoTemporal == 0)  { logMessage("ERROR: Configura tiempo primero (t MS)"); return; }
+  if (motorTemporal == 255) {
+    logMessage("ERROR: Selecciona motor primero (m N)");
+    return;
+  }
+  if (tiempoTemporal == 0) {
+    logMessage("ERROR: Configura tiempo primero (t MS)");
+    return;
+  }
   int factor = argumento.toInt();
-  if (factor < -100 || factor > 100) { logMessage("ERROR: Velocidad fuera de rango (-100..100)"); return; }
+  if (factor < -100 || factor > 100) {
+    logMessage("ERROR: Velocidad fuera de rango (-100..100)");
+    return;
+  }
   agregarMovimientoAColaMotor(motorTemporal, tiempoTemporal, (int8_t)factor, motorTemporalInvertido);
 }
 
 void agregarPausaDesdeTemporales() {
-  if (motorTemporal == 255) { logMessage("ERROR: Selecciona motor primero"); return; }
-  if (tiempoTemporal == 0)  { logMessage("ERROR: Configura tiempo primero"); return; }
+  if (motorTemporal == 255) {
+    logMessage("ERROR: Selecciona motor primero");
+    return;
+  }
+  if (tiempoTemporal == 0) {
+    logMessage("ERROR: Configura tiempo primero");
+    return;
+  }
   agregarMovimientoAColaMotor(motorTemporal, tiempoTemporal, 0, false);
 }
 
 // Formato argumento: "motor ledIdx hue sat"  (ej: "5 12 85 230")
 void configurarLedMapping(const String& argumento) {
-  int vals[4] = {-1, -1, 128, 230};
+  int vals[4] = { -1, -1, 128, 230 };
   int idx = 0, start = 0;
   for (int i = 0; i <= (int)argumento.length() && idx < 4; i++) {
     if (i == (int)argumento.length() || argumento[i] == ' ') {
@@ -620,12 +643,15 @@ void configurarLedMapping(const String& argumento) {
       start = i + 1;
     }
   }
-  if (vals[0] < 0 || vals[1] < 0) { logMessage("LED map ERROR: bad args [" + argumento + "]"); return; }
+  if (vals[0] < 0 || vals[1] < 0) {
+    logMessage("LED map ERROR: bad args [" + argumento + "]");
+    return;
+  }
   int motor = vals[0], ledIdx = vals[1];
   if (motor >= 0 && motor < MAX_SERVOS_ABS && ledIdx >= 0 && ledIdx < NUM_LEDS) {
     motorToLed[motor] = (uint8_t)ledIdx;
-    motorHue[motor]   = (uint8_t)vals[2];
-    motorSat[motor]   = (uint8_t)vals[3];
+    motorHue[motor] = (uint8_t)vals[2];
+    motorSat[motor] = (uint8_t)vals[3];
     logMessage("LED m=" + String(motor) + " led=" + String(ledIdx) + " h=" + String(vals[2]));
   } else {
     logMessage("LED map OOB: m=" + String(motor) + " led=" + String(ledIdx));
@@ -635,7 +661,7 @@ void configurarLedMapping(const String& argumento) {
 // Color para un LED "solo" (nota sin motor). Formato: "ledIdx hue sat"
 // El color lo consumen los eventos LED_ONLY_ID al encender leds[ledIdx].
 void configurarLedOnlyColor(const String& argumento) {
-  int vals[3] = {-1, 128, 230};
+  int vals[3] = { -1, 128, 230 };
   int idx = 0, start = 0;
   for (int i = 0; i <= (int)argumento.length() && idx < 3; i++) {
     if (i == (int)argumento.length() || argumento[i] == ' ') {
@@ -655,7 +681,7 @@ void configurarLedOnlyColor(const String& argumento) {
 // Encola un evento LED-only. Formato: "ts ledIdx on"  (on = 1 encender / 0 apagar)
 // ts en ms desde el inicio de la reproducción.
 void encolarLedOnlyEvent(const String& argumento) {
-  int vals[3] = {-1, -1, 0};
+  int vals[3] = { -1, -1, 0 };
   int idx = 0, start = 0;
   for (int i = 0; i <= (int)argumento.length() && idx < 3; i++) {
     if (i == (int)argumento.length() || argumento[i] == ' ') {
@@ -674,8 +700,8 @@ void encolarLedOnlyEvent(const String& argumento) {
 // ============================================================
 
 bool agregarMovimientoAColaMotor(uint8_t motor, uint16_t tiempo, int8_t velocidad, bool invertido) {
-  if (!validarServoNum(motor))         return false;
-  if (!ensureMotorQueue(motor))        return false;
+  if (!validarServoNum(motor)) return false;
+  if (!ensureMotorQueue(motor)) return false;
   if (numMovimientosPorMotor[motor] >= MAX_MOV_POR_MOTOR) {
     logMessage("ERROR: Cola llena motor " + String(motor));
     return false;
@@ -687,17 +713,20 @@ bool agregarMovimientoAColaMotor(uint8_t motor, uint16_t tiempo, int8_t velocida
   return true;
 }
 
-bool tieneMovimientos(uint8_t motor)  { return numMovimientosPorMotor[motor] > 0; }
+bool tieneMovimientos(uint8_t motor) {
+  return numMovimientosPorMotor[motor] > 0;
+}
 
 uint8_t contarMotoresActivos() {
   uint8_t c = 0;
-  for (uint8_t i = 0; i < numServosActive; i++) if (tieneMovimientos(i)) c++;
+  for (uint8_t i = 0; i < numServosActive; i++)
+    if (tieneMovimientos(i)) c++;
   return c;
 }
 
 uint32_t calcularTiempoTotalMotor(uint8_t motor) {
   uint32_t total = 0;
-  uint16_t idx   = indiceLecturaPorMotor[motor];
+  uint16_t idx = indiceLecturaPorMotor[motor];
   for (uint16_t i = 0; i < numMovimientosPorMotor[motor]; i++) {
     total += colasMotores[motor][idx].tiempo;
     idx = (idx + 1) % MAX_MOV_POR_MOTOR;
@@ -707,22 +736,23 @@ uint32_t calcularTiempoTotalMotor(uint8_t motor) {
 
 void borrarTodasLasColas() {
   for (uint8_t i = 0; i < numServosActive; i++) {
-    numMovimientosPorMotor[i]  = 0;
-    indiceLecturaPorMotor[i]   = 0;
+    numMovimientosPorMotor[i] = 0;
+    indiceLecturaPorMotor[i] = 0;
     indiceEscrituraPorMotor[i] = 0;
   }
-  numSyncMarkers   = 0;
+  numSyncMarkers = 0;
   numLedOnlyEvents = 0;
   logMessage("Colas borradas");
 }
 
 void mostrarTodasLasColas() {
-  if (contarMotoresActivos() == 0) { logMessage("Todas las colas vacías"); return; }
+  if (contarMotoresActivos() == 0) {
+    logMessage("Todas las colas vacías");
+    return;
+  }
   for (uint8_t motor = 0; motor < numServosActive; motor++) {
     if (!tieneMovimientos(motor)) continue;
-    logMessage("Motor " + String(motor) + ": " +
-               String(numMovimientosPorMotor[motor]) + " mov, " +
-               String(calcularTiempoTotalMotor(motor)) + "ms");
+    logMessage("Motor " + String(motor) + ": " + String(numMovimientosPorMotor[motor]) + " mov, " + String(calcularTiempoTotalMotor(motor)) + "ms");
   }
 }
 
@@ -751,9 +781,9 @@ uint16_t generarArrayEventos(uint32_t& tiempoMaximo) {
     uint16_t idx = indiceLecturaPorMotor[motor];
 
     for (uint16_t i = 0; i < numMovimientosPorMotor[motor]; i++) {
-      MovimientoMotor mov  = colasMotores[motor][idx];
-      int             base = homePosicion[motor];
-      int             pos;
+      MovimientoMotor mov = colasMotores[motor][idx];
+      int base = homePosicion[motor];
+      int pos;
 
       if (mov.velocidad == 0) {
         pos = base;
@@ -771,15 +801,14 @@ uint16_t generarArrayEventos(uint32_t& tiempoMaximo) {
         eventos[numEventos++] = { tiempoAcumulado, motor, (uint16_t)pos };
       } else if (!_overflowLogged) {
         _overflowLogged = true;
-        logMessage("WARN: MAX_EVENTOS overflow at motor=" + String(motor) +
-                   " t=" + String(tiempoAcumulado) + "ms");
+        logMessage("WARN: MAX_EVENTOS overflow at motor=" + String(motor) + " t=" + String(tiempoAcumulado) + "ms");
       }
 
       tiempoAcumulado += mov.tiempo;
 
       // Evento de retorno al home (solo si necesario)
-      bool esUltimo   = (i == numMovimientosPorMotor[motor] - 1);
-      bool emitirFin  = true;
+      bool esUltimo = (i == numMovimientosPorMotor[motor] - 1);
+      bool emitirFin = true;
       if (!esUltimo) {
         uint16_t idxSig = (idx + 1) % MAX_MOV_POR_MOTOR;
         if (colasMotores[motor][idxSig].velocidad != 0) emitirFin = false;
@@ -804,8 +833,8 @@ uint16_t generarArrayEventos(uint32_t& tiempoMaximo) {
   // Insertar eventos LED-only (notas sin motor). posicion = (ledIdx<<8)|on.
   for (uint16_t i = 0; i < numLedOnlyEvents && numEventos < MAX_EVENTOS; i++) {
     const LedOnlyEvent& le = ledOnlyEvents[i];
-    uint8_t  ledIdx = le.ledIdxOn & 0x7F;
-    uint8_t  on     = (le.ledIdxOn & 0x80) ? 0x01 : 0x00;
+    uint8_t ledIdx = le.ledIdxOn & 0x7F;
+    uint8_t on = (le.ledIdxOn & 0x80) ? 0x01 : 0x00;
     uint16_t packed = ((uint16_t)ledIdx << 8) | on;
     eventos[numEventos++] = { le.ts, LED_ONLY_ID, packed };
     // La secuencia debe durar al menos hasta el último apagado LED-only.
@@ -818,12 +847,13 @@ uint16_t generarArrayEventos(uint32_t& tiempoMaximo) {
     for (uint16_t i = 0; i < numBase && numEventos < MAX_EVENTOS; i++) {
       uint8_t m = eventos[i].motor;
       if (m == SYNC_MOTOR_ID || m == LED_ADV_ID) continue;
-      if (m >= MAX_SERVOS_ABS) continue;  // reservado: no acceder homePosicion/motorToLed
-      if (eventos[i].posicion == (uint16_t)homePosicion[m]) continue; // solo golpes
+      if (m >= MAX_SERVOS_ABS) continue;                               // reservado: no acceder homePosicion/motorToLed
+      if (eventos[i].posicion == (uint16_t)homePosicion[m]) continue;  // solo golpes
       uint8_t ledIdx = motorToLed[m];
       if (ledIdx >= NUM_LEDS) continue;
       uint32_t advTs = (eventos[i].timestamp > g_advanceMs)
-          ? eventos[i].timestamp - g_advanceMs : 0;
+                         ? eventos[i].timestamp - g_advanceMs
+                         : 0;
       eventos[numEventos++] = { advTs, LED_ADV_ID, ledIdx };
     }
   }
@@ -831,13 +861,12 @@ uint16_t generarArrayEventos(uint32_t& tiempoMaximo) {
   // Ordenar por timestamp con std::sort (O(n log n))
   if (numEventos >= 2) {
     std::sort(eventos, eventos + numEventos,
-      [](const EventoMotor& a, const EventoMotor& b) {
-        return a.timestamp < b.timestamp;
-      });
+              [](const EventoMotor& a, const EventoMotor& b) {
+                return a.timestamp < b.timestamp;
+              });
   }
 
-  logMessage("Eventos generados: " + String(numEventos) +
-             " | Duracion: " + String(tiempoMaximo) + "ms");
+  logMessage("Eventos generados: " + String(numEventos) + " | Duracion: " + String(tiempoMaximo) + "ms");
   return numEventos;
 }
 
@@ -856,45 +885,44 @@ void ejecutarMovimientosParalelos() {
   g_numEventos = generarArrayEventos(g_tiempoMaximo);
   if (g_numEventos == 0) return;
 
-  reproduciendo     = true;
+  reproduciendo = true;
   detenerRepeticion = false;
-  g_tiempoInicio    = millis();
-  g_eventoActual    = 0;
-  g_ultimoBeat      = 0;
+  g_tiempoInicio = millis();
+  g_eventoActual = 0;
+  g_ultimoBeat = 0;
   wsPushState("playing");
 
   do {
-    g_tiempoInicio             = millis();
-    g_eventoActual             = 0;
-    g_ultimoBeat               = 0;
+    g_tiempoInicio = millis();
+    g_eventoActual = 0;
+    g_ultimoBeat = 0;
     uint32_t ultimaVerificacion = g_tiempoInicio;
 
     // ── Loop principal de eventos ──────────────────────────────
     while (g_eventoActual < g_numEventos && !detenerRepeticion) {
-      uint32_t ahora   = millis();
+      uint32_t ahora = millis();
       uint32_t elapsed = ahora - g_tiempoInicio;
 
       // Disparar eventos cuyo timestamp ya ha llegado
-      while (g_eventoActual < g_numEventos &&
-             eventos[g_eventoActual].timestamp <= elapsed) {
+      while (g_eventoActual < g_numEventos && eventos[g_eventoActual].timestamp <= elapsed) {
 
         if (eventos[g_eventoActual].motor == LED_ADV_ID) {
           // Pre-evento Synthesia: encender LED en amarillo antes del golpe
           uint8_t ledIdx = (uint8_t)eventos[g_eventoActual].posicion;
           if (ledIdx < NUM_LEDS) {
             leds[ledIdx] = CHSV(43, 255, 220);  // amarillo FastLED
-            ledsDirty    = true;
+            ledsDirty = true;
           }
         } else if (eventos[g_eventoActual].motor == LED_ONLY_ID) {
           // Evento LED-only: nota sin motor. posicion codifica ledIdx (byte alto)
           // y on/off (byte bajo). El color viene de ledOnlyHue/Sat[ledIdx].
           uint16_t packed = eventos[g_eventoActual].posicion;
-          uint8_t  ledIdx = (uint8_t)(packed >> 8);
-          bool     on     = (packed & 0x01) != 0;
+          uint8_t ledIdx = (uint8_t)(packed >> 8);
+          bool on = (packed & 0x01) != 0;
           if (ledIdx < NUM_LEDS) {
             if (on) leds[ledIdx] = CHSV(ledOnlyHue[ledIdx], ledOnlySat[ledIdx], 220);
-            else    leds[ledIdx] = CRGB::Black;
-            ledsDirty    = true;
+            else leds[ledIdx] = CRGB::Black;
+            ledsDirty = true;
           }
         } else if (eventos[g_eventoActual].motor == SYNC_MOTOR_ID) {
           // Evento de sincronía: medir drift I2C acumulado y corregir timestamps futuros
@@ -906,7 +934,8 @@ void ejecutarMovimientosParalelos() {
               if (drift > 0) {
                 // Retrasados: adelantar eventos futuros
                 eventos[j].timestamp = (eventos[j].timestamp > (uint32_t)drift)
-                    ? eventos[j].timestamp - (uint32_t)drift : 0;
+                                         ? eventos[j].timestamp - (uint32_t)drift
+                                         : 0;
               } else {
                 // Adelantados: retrasar eventos futuros
                 eventos[j].timestamp += (uint32_t)(-drift);
@@ -915,8 +944,8 @@ void ejecutarMovimientosParalelos() {
             logMessage("Sync drift=" + String(drift) + "ms corregido");
           }
         } else {
-          uint8_t  evMotor = eventos[g_eventoActual].motor;
-          uint16_t evPos   = eventos[g_eventoActual].posicion;
+          uint8_t evMotor = eventos[g_eventoActual].motor;
+          uint16_t evPos = eventos[g_eventoActual].posicion;
           setServoPWM(evMotor, evPos);
           posicionActual[evMotor] = evPos;
 
@@ -951,7 +980,10 @@ void ejecutarMovimientosParalelos() {
 
       if (ahora - ultimaVerificacion >= 10) {
         ultimaVerificacion = ahora;
-        if (ledsDirty) { FastLED.show(); ledsDirty = false; }
+        if (ledsDirty) {
+          FastLED.show();
+          ledsDirty = false;
+        }
         verificarComandoDetener();
         manejarServidorWeb();
       }
@@ -965,7 +997,7 @@ void ejecutarMovimientosParalelos() {
       uint32_t ahora = millis();
 
       if (g_stepMs > 0) {
-        uint32_t elapsed    = ahora - g_tiempoInicio;
+        uint32_t elapsed = ahora - g_tiempoInicio;
         uint32_t stepActual = elapsed / g_stepMs;
         if (stepActual > g_ultimoBeat) {
           g_ultimoBeat = stepActual;
@@ -986,12 +1018,12 @@ void ejecutarMovimientosParalelos() {
   // Volver todos los motores al home
   detenerTodosServos();
   borrarTodasLasColas();
-  reproduciendo     = false;
-  modoRepeticion    = false;
+  reproduciendo = false;
+  modoRepeticion = false;
   detenerRepeticion = false;
-  g_numEventos      = 0;
-  g_stepMs          = 0;
-  g_advanceMs       = 0;
+  g_numEventos = 0;
+  g_stepMs = 0;
+  g_advanceMs = 0;
   wsPushState("stopped");
   logMessage("Secuencia completada");
 }
@@ -1013,7 +1045,7 @@ void procesarComandoWs(const String& msg) {
 
   // ── STOP ────────────────────────────────────────────────────
   if (msg.startsWith("STOP")) {
-    modoRepeticion    = false;
+    modoRepeticion = false;
     detenerRepeticion = true;
     detenerTodosServos();
     logMessage("WS: STOP");
@@ -1023,9 +1055,12 @@ void procesarComandoWs(const String& msg) {
   // ── PLAY|nombre|stepMs\n{bloque} ────────────────────────────
   if (msg.startsWith("PLAY|")) {
     int nl = msg.indexOf('\n');
-    if (nl < 0) { logMessage("WS PLAY: falta newline"); return; }
+    if (nl < 0) {
+      logMessage("WS PLAY: falta newline");
+      return;
+    }
     String header = msg.substring(0, nl);
-    String data   = msg.substring(nl + 1);
+    String data = msg.substring(nl + 1);
     data.trim();
 
     // Parsear header: PLAY|nombre|stepMs|advanceMs
@@ -1033,19 +1068,16 @@ void procesarComandoWs(const String& msg) {
     int p2 = (p1 >= 0) ? header.indexOf('|', p1 + 1) : -1;
     int p3 = (p2 >= 0) ? header.indexOf('|', p2 + 1) : -1;
     String nombre = (p1 >= 0 && p2 > p1) ? header.substring(p1 + 1, p2)
-                                          : (p1 >= 0 ? header.substring(p1 + 1) : "song");
-    g_stepMs    = (p2 >= 0) ? (uint32_t)header.substring(p2 + 1, p3 > 0 ? p3 : header.length()).toInt() : 0;
+                                         : (p1 >= 0 ? header.substring(p1 + 1) : "song");
+    g_stepMs = (p2 >= 0) ? (uint32_t)header.substring(p2 + 1, p3 > 0 ? p3 : header.length()).toInt() : 0;
     g_advanceMs = (p3 >= 0) ? (uint32_t)header.substring(p3 + 1).toInt() : 0;
 
-    logMessage("WS PLAY: " + nombre +
-               " | stepMs=" + String(g_stepMs) +
-               " | advanceMs=" + String(g_advanceMs) +
-               " | " + String(data.length()) + " bytes");
+    logMessage("WS PLAY: " + nombre + " | stepMs=" + String(g_stepMs) + " | advanceMs=" + String(g_advanceMs) + " | " + String(data.length()) + " bytes");
 
     // Si hay reproducción activa, terminarla INMEDIATAMENTE antes de cargar nuevos datos
     if (reproduciendo) {
-      reproduciendo     = false;
-      modoRepeticion    = false;
+      reproduciendo = false;
+      modoRepeticion = false;
       detenerRepeticion = true;
       detenerTodosServos();
       logMessage("WS PLAY: reproducción previa terminada forzadamente");
@@ -1082,11 +1114,10 @@ void procesarComandoWs(const String& msg) {
       String sub = data.substring(start, end);
       sub.trim();
       if (sub.length() > 0) {
-        char   op  = sub[0];
+        char op = sub[0];
         String arg = sub.substring(1);
         arg.trim();
-        if (op == 'm' || op == 't' || op == 'v' || op == 's' || op == 'o' ||
-            op == 'L' || op == 'K' || op == 'k') {
+        if (op == 'm' || op == 't' || op == 'v' || op == 's' || op == 'o' || op == 'L' || op == 'K' || op == 'k') {
           procesarComandoComun(op, arg);
         }
       }
@@ -1100,10 +1131,9 @@ void procesarComandoWs(const String& msg) {
     if (reproduciendo) {
       uint32_t nuevoMax;
       uint16_t nuevosEventos = generarArrayEventos(nuevoMax);
-      g_numEventos   = nuevosEventos;
+      g_numEventos = nuevosEventos;
       g_tiempoMaximo = nuevoMax;
-      logMessage("APPEND: array regenerado, " + String(nuevosEventos) +
-                 " eventos | " + String(nuevoMax) + "ms");
+      logMessage("APPEND: array regenerado, " + String(nuevosEventos) + " eventos | " + String(nuevoMax) + "ms");
     } else {
       logMessage("APPEND: colas cargadas (pendiente p;)");
     }
@@ -1118,7 +1148,9 @@ void procesarComandoWs(const String& msg) {
 // UTILIDADES
 // ============================================================
 
-bool estaReproduciendo() { return reproduciendo; }
+bool estaReproduciendo() {
+  return reproduciendo;
+}
 
 void verificarComandoDetener() {
   while (Serial.available()) {
@@ -1126,7 +1158,7 @@ void verificarComandoDetener() {
     if (c == 'x' || c == 'X') {
       detenerRepeticion = true;
       while (Serial.available()) Serial.read();
-      _wsSerIdx  = 0;
+      _wsSerIdx = 0;
       _wsSerMode = false;
       logMessage("Stop serial detectado");
       return;
@@ -1151,28 +1183,31 @@ bool validarServoNum(int num) {
 
 void inicializarSistema() {
   for (uint8_t i = 0; i < numServosActive; i++) {
-    homePosicion[i]   = SERVO_NEUTRAL;
+    homePosicion[i] = SERVO_NEUTRAL;
     posicionActual[i] = SERVO_NEUTRAL;
     setServoPWM(i, SERVO_NEUTRAL);
-    numMovimientosPorMotor[i]  = 0;
-    indiceLecturaPorMotor[i]   = 0;
+    numMovimientosPorMotor[i] = 0;
+    indiceLecturaPorMotor[i] = 0;
     indiceEscrituraPorMotor[i] = 0;
-    noteOnActive[i]    = false;
+    noteOnActive[i] = false;
     noteOnTimestamp[i] = 0;
   }
-  motorTemporal          = 255;
-  tiempoTemporal         = 0;
+  motorTemporal = 255;
+  tiempoTemporal = 0;
   motorTemporalInvertido = false;
-  modoRepeticion         = false;
-  detenerRepeticion      = false;
-  reproduciendo          = false;
+  modoRepeticion = false;
+  detenerRepeticion = false;
+  reproduciendo = false;
   delay(100);
   detenerTodosServos();
   logMessage("Sistema inicializado - Servos en neutral");
 }
 
 void irAPosicionDirecta(const String& argumento) {
-  if (motorTemporal == 255) { logMessage("ERROR: Selecciona motor primero"); return; }
+  if (motorTemporal == 255) {
+    logMessage("ERROR: Selecciona motor primero");
+    return;
+  }
   int pwm = argumento.toInt();
   if (pwm < SERVO_MIN || pwm > SERVO_MAX) {
     logMessage("ERROR: PWM fuera de rango (" + String(SERVO_MIN) + "-" + String(SERVO_MAX) + ")");
@@ -1184,7 +1219,10 @@ void irAPosicionDirecta(const String& argumento) {
 }
 
 void establecerHomePosicion(const String& argumento) {
-  if (motorTemporal == 255) { logMessage("ERROR: Selecciona motor primero"); return; }
+  if (motorTemporal == 255) {
+    logMessage("ERROR: Selecciona motor primero");
+    return;
+  }
   int pwm = argumento.toInt();
   if (pwm < SERVO_MIN || pwm > SERVO_MAX) {
     logMessage("ERROR: PWM fuera de rango (" + String(SERVO_MIN) + "-" + String(SERVO_MAX) + ")");
@@ -1209,8 +1247,8 @@ void establecerHomePosicion(const String& argumento) {
 void noteOn(const String& argumento) {
   // Parsear "motor [vel]"
   int spaceIdx = argumento.indexOf(' ');
-  int motor    = (spaceIdx > 0 ? argumento.substring(0, spaceIdx) : argumento).toInt();
-  int vel      = (spaceIdx > 0 ? argumento.substring(spaceIdx + 1).toInt() : 40);
+  int motor = (spaceIdx > 0 ? argumento.substring(0, spaceIdx) : argumento).toInt();
+  int vel = (spaceIdx > 0 ? argumento.substring(spaceIdx + 1).toInt() : 40);
   vel = constrain(vel, 1, 100);
 
   if (!validarServoNum(motor)) {
@@ -1236,13 +1274,13 @@ void noteOff(const String& argumento) {
 // Núcleo común de N/F y de las notas programadas: servo + LED del motor
 // (tabla 'L motor led hue sat' que el host envía al conectar).
 void notaOn(uint8_t motor, uint8_t vel) {
-  int home   = homePosicion[motor];
+  int home = homePosicion[motor];
   int ajuste = map(vel, 1, 100, 1, SERVO_MAX - SERVO_MIN);
-  int hit    = constrain(home + ajuste, SERVO_MIN, SERVO_MAX);
+  int hit = constrain(home + ajuste, SERVO_MIN, SERVO_MAX);
 
   setServoPWM(motor, hit);
-  posicionActual[motor]  = hit;
-  noteOnActive[motor]    = true;
+  posicionActual[motor] = hit;
+  noteOnActive[motor] = true;
   noteOnTimestamp[motor] = millis();
 
   uint8_t ledIdx = motorToLed[motor];
@@ -1255,7 +1293,7 @@ void notaOn(uint8_t motor, uint8_t vel) {
 void notaOff(uint8_t motor) {
   setServoPWM(motor, homePosicion[motor]);
   posicionActual[motor] = homePosicion[motor];
-  noteOnActive[motor]   = false;
+  noteOnActive[motor] = false;
 
   uint8_t ledIdx = motorToLed[motor];
   if (ledIdx < NUM_LEDS) {
@@ -1267,7 +1305,7 @@ void notaOff(uint8_t motor) {
 // n <t> <motor> <vel>  /  f <t> <motor>
 // t en millis() del ESP32. Si ya pasó, suena en la siguiente vuelta de loop().
 void programarNota(const String& argumento, bool on) {
-  long vals[3] = {-1, -1, 40};
+  long vals[3] = { -1, -1, 40 };
   int idx = 0, start = 0;
   for (int i = 0; i <= (int)argumento.length() && idx < 3; i++) {
     if (i == (int)argumento.length() || argumento[i] == ' ') {
@@ -1304,7 +1342,8 @@ void ejecutarNotasProgramadas() {
     for (uint8_t i = 0; i < MAX_NOTAS_PROG; i++) {
       NotaProg& np = notasProg[i];
       if (!np.usada || np.on != quiereOn || (int32_t)(ahora - np.t) < 0) continue;
-      if (np.on) notaOn(np.motor, np.vel); else notaOff(np.motor);
+      if (np.on) notaOn(np.motor, np.vel);
+      else notaOff(np.motor);
       np.usada = false;
       numNotasProg--;
     }
@@ -1326,9 +1365,7 @@ void debugEstadoServos() {
   uint8_t total = 0;
   for (uint8_t i = 0; i < numServosActive; i++) {
     if (numMovimientosPorMotor[i] > 0) {
-      logMessage("  Motor " + String(i) + ": " +
-                 String(numMovimientosPorMotor[i]) + " mov / " +
-                 String(calcularTiempoTotalMotor(i)) + "ms");
+      logMessage("  Motor " + String(i) + ": " + String(numMovimientosPorMotor[i]) + " mov / " + String(calcularTiempoTotalMotor(i)) + "ms");
       total += numMovimientosPorMotor[i];
     }
   }

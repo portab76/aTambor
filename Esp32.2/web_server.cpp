@@ -10,8 +10,6 @@
 #include <WebServer.h>
 #include <WebSocketsServer.h>
 #include "web_server.h"
-#include <FS.h>
-#include <SPIFFS.h>
 
 // ---- Servidores -----------------------------------------------
 WebServer        server(80);
@@ -125,18 +123,12 @@ void handleStatus() {
   server.send(200, "application/json", msg);
 }
 
-void handleScript() {
-  File file = SPIFFS.open("/script.js", "r");
-  if (!file) { server.send(404, "text/plain", "Archivo no encontrado"); return; }
-  server.streamFile(file, "application/javascript");
-  file.close();
-}
-
+// Raíz: comprobación rápida de que el ESP32 responde (navegador o ping HEAD
+// del secuenciador). El secuenciador web corre en el navegador, no se sirve
+// desde el ESP32: no hay archivos en SPIFFS.
 void handleRoot() {
-  File file = SPIFFS.open("/index.html", "r");
-  if (!file) { server.send(404, "text/plain", "Archivo HTML no encontrado"); return; }
-  server.streamFile(file, "text/html");
-  file.close();
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.send(200, "text/plain", "aTambor ESP32 OK");
 }
 
 // Borra la red WiFi guardada en NVS y reinicia en modo AP.
@@ -178,14 +170,7 @@ void handleSetWifi() {
 // INIT
 // ============================================================
 
-void iniciarSPIFFS() {
-  if (!SPIFFS.begin(true)) { Serial.println("Error al montar SPIFFS"); return; }
-  Serial.println("SPIFFS montado correctamente");
-}
-
 void iniciarServidorWeb() {
-  iniciarSPIFFS();
-
   // ── WiFi no bloqueante (STA con fallback a AP operativo) ────
   // NO usamos wifiManager.autoConnect(): ese método arranca un portal
   // bloqueante que impide llegar a server.begin() hasta que expira.
@@ -221,7 +206,6 @@ void iniciarServidorWeb() {
   server.on("/logs",     handleLogs);
   server.on("/command",  handleCommand);
   server.on("/status",   handleStatus);
-  server.on("/script.js", handleScript);
   server.on("/resetwifi", handleResetWifi);
   server.on("/setwifi",   handleSetWifi);
   server.onNotFound([]() {

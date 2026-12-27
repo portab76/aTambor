@@ -95,7 +95,7 @@ Install through the Arduino IDE Library Manager:
 - **WebSockets** by Markus Sattler (`arduinoWebSockets`)
 - **CircularBuffer** by AgileWare
 
-Built-in with the ESP32 core: `WiFi`, `WebServer`, `Wire`, `FS`, `SPIFFS`.
+Built-in with the ESP32 core: `WiFi`, `WebServer`, `Wire`.
 
 ---
 
@@ -105,8 +105,9 @@ Built-in with the ESP32 core: `WiFi`, `WebServer`, `Wire`, `FS`, `SPIFFS`.
 2. Install the libraries listed above.
 3. Open `Esp32.2.ino`.
 4. Select your ESP32 board and port.
-5. Upload the web assets (`index.html`, `script.js`) to **SPIFFS** so the on-device server can serve them.
-6. Compile and flash.
+5. Compile and flash.
+
+No filesystem upload is needed: the web sequencer runs in the browser and talks to the firmware over WebSocket, HTTP or Serial.
 
 On boot the firmware runs an LED self-test (a cyan sweep of the strip), scans the I²C buses for PCA9685 boards, and starts the HTTP (`:80`) and WebSocket (`:81`) servers.
 
